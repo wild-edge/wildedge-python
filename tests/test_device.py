@@ -61,6 +61,15 @@ class TestDetectDevice:
         info = detect_device(api_key="fixed-key", app_version="1.0")
         assert info.device_id == hmac_device_id("fixed-key", "fixed-uuid")
 
+    def test_device_id_env_var_replaces_stored_uuid(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(
+            Platform, "get_device_id_path", lambda self: tmp_path / "id"
+        )
+        monkeypatch.setenv(constants.ENV_DEVICE_ID, " edge-box-7 ")
+        info = detect_device(api_key="fixed-key", app_version="1.0")
+        assert info.device_id == hmac_device_id("fixed-key", "edge-box-7")
+        assert not (tmp_path / "id").exists()
+
     def test_overrides_applied(self, monkeypatch):
         monkeypatch.setattr(
             Platform, "load_or_create_device_uuid", lambda self: "test-uuid"

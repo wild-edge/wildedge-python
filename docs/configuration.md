@@ -13,6 +13,7 @@ Full reference for all `WildEdge` client parameters. For runtime behavior
 | `app_identity` | `<project_key>` | `WILDEDGE_APP_IDENTITY` | Namespace for offline persistence. Set per-app in multi-process workloads |
 | `enable_offline_persistence` | `true` | - | Persist unsent events to disk and replay on restart |
 | `sampling_interval_s` | `30.0` | `WILDEDGE_SAMPLING_INTERVAL_S` | Seconds between background hardware snapshots. Set to `0` or `None` to disable |
+| - | random, stored in `~/.config/wildedge/device_id` | `WILDEDGE_DEVICE_ID` | Stable device identity, hashed with your project key before sending. Set it in containers, where the stored file is lost on every rebuild and each deploy would count as a new device |
 
 ## Advanced
 
