@@ -146,6 +146,24 @@ reading the new client's configuration from the environment. If initialization
 fails (including an ownership conflict), a newly created client is closed and
 the existing default is preserved.
 
+## Containers
+
+The SDK keeps state in the home directory, which a container loses on every
+rebuild. Without it, each deploy reports a new device and drops events that
+were queued but not yet sent.
+
+- Set `WILDEDGE_DEVICE_ID` to a stable name per host or replica, such as the
+  VM or node name. Not the container hostname: Docker sets it to the container
+  id, which changes on every rebuild. The value is hashed with your project
+  key before it is sent.
+- To also keep unsent events across restarts, mount a volume per replica at
+  `~/.local/state/wildedge` (or `$XDG_STATE_HOME/wildedge`). Mounting
+  `~/.config/wildedge` as well keeps the generated device id, so the env var
+  is not needed.
+
+Give each replica its own volume. A shared one makes replicas report as one
+device and read the same queue.
+
 ## Verifying a deployment
 
 `wildedge doctor` answers "will events actually flow from this machine"
