@@ -81,6 +81,10 @@ class Platform(ABC):
         return self.config_base() / constants.DEVICE_ID_DIR / constants.DEVICE_ID_FILE
 
     def load_or_create_device_uuid(self) -> str:
+        # Containers lose the stored file on every rebuild; the env var keeps one id.
+        configured = os.environ.get(constants.ENV_DEVICE_ID, "").strip()
+        if configured:
+            return configured
         path = self.get_device_id_path()
         try:
             if path.exists():

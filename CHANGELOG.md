@@ -5,6 +5,13 @@ under Unreleased and move into a version section at release time.
 
 ## Unreleased
 
+### Added
+
+- `WILDEDGE_DEVICE_ID` sets the device identity instead of the random id stored
+  under `~/.config/wildedge`. Containers lose that file on every rebuild, so
+  each deploy showed up as a new device. The value is hashed with the project
+  key before it is sent, like the stored id.
+
 ### Changed
 
 - Apple silicon Macs list the Neural Engine as `npu` in the device's
