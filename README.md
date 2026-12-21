@@ -241,6 +241,12 @@ For advanced options (batching, queue tuning, dead-letter storage, attachments),
 
 ### SDK Configs
 
+> [!WARNING]
+> **SDK Configs are public.** Anyone with the config URL can read the JSON
+> without signing in. WildEdge caches it to reduce repeated reads from storage.
+> Publish only non-sensitive app settings. Never include secrets, cryptographic
+> keys, access tokens, personal data, or other sensitive information.
+
 With `WILDEDGE_DSN` set, register the dashboard schema and fetch validated
 settings. Missing fields inherit their bundled defaults.
 
