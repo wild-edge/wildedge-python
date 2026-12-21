@@ -257,8 +257,9 @@ defaults = wildedge.get_config(offline_only=True)
 
 The SDK merges overrides into bundled defaults and validates the result.
 Use `get_config(strict=True)` to raise `wildedge.ConfigError` on a failed fetch
-or validation. See [SDK Configs](docs/configuration.md#sdk-configs) for the
-supported schema rules and fallback behavior.
+or validation. For optional [dictionary key hints](docs/configuration.md#dictionary-key-hints),
+run `wildedge config-hints schema.json > config_hints.py`. See
+[SDK Configs](docs/configuration.md#sdk-configs) for schema rules and fallback behavior.
 
 ## Security & Privacy
 

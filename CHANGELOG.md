@@ -14,6 +14,9 @@ under Unreleased and move into a version section at release time.
   to raise `wildedge.ConfigError` on refresh failure.
 - The SDK ships a `py.typed` marker so type checkers can use its inline
   annotations, including the `dict[str, Any]` return type of `get_config()`.
+- `wildedge config-hints schema.json` generates optional dictionary key and
+  value hints from a local schema. Settings remain ordinary dictionaries.
+  Schema integers such as `2.0` are returned as Python `int` values.
 
 ### Changed
 

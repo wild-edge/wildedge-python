@@ -87,24 +87,29 @@ def _check_schema(field: Any, path: str = "$", depth: int = 0) -> None:
         _check_schema(field["items"], f"{path}[]", depth + 1)
 
 
-def _validate(field: dict, value: Any, path: str = "$") -> None:
+def _validate(field: dict, value: Any, path: str = "$") -> Any:
+    """Return checked settings with JSON Schema integers represented as Python ints."""
     kind = field.get("type")
     if kind is None:  # {} accepts any config object.
-        return
+        return value
     if kind == "object" and isinstance(value, dict):
         properties = field.get("properties", {})
         for name in field.get("required", []):
             if name not in value:
                 raise ConfigError(f"{path}.{name}: required field missing")
+        checked = value.copy()
         for name, child in value.items():
             if name in properties:
-                _validate(properties[name], child, f"{path}.{name}")
+                checked[name] = _validate(properties[name], child, f"{path}.{name}")
             elif not field.get("additionalProperties", True):
-                raise ConfigError(f"{path}: additional properties are forbidden")
-    elif kind == "array" and isinstance(value, list):
+                raise ConfigError(f"{path}[{name!r}]: additional property is forbidden")
+        return checked
+    if kind == "array" and isinstance(value, list):
         if "items" in field:
-            for index, item in enumerate(value):
+            return [
                 _validate(field["items"], item, f"{path}[{index}]")
+                for index, item in enumerate(value)
+            ]
     elif kind == "string" and isinstance(value, str):
         if "enum" in field and value not in field["enum"]:
             raise ConfigError(f"{path}: value outside enum")
@@ -119,12 +124,15 @@ def _validate(field: dict, value: Any, path: str = "$") -> None:
             raise ConfigError(f"{path}: below minimum")
         if "maximum" in field and value > field["maximum"]:
             raise ConfigError(f"{path}: above maximum")
+        if kind == "integer":
+            return int(value)
     elif (kind == "boolean" and isinstance(value, bool)) or (
         kind == "null" and value is None
     ):
-        return
+        return value
     else:
         raise ConfigError(f"{path}: expected {kind}")
+    return value
 
 
 def _merge(defaults: dict, overrides: dict) -> dict:
@@ -196,12 +204,12 @@ class SDKConfig:
             raise ConfigError("Expected a schema dictionary or JSON string")
         self.schema = _parse(schema)
         _check_schema(self.schema)
-        self.defaults = {
+        defaults = {
             name: field["default"]
             for name, field in self.schema.get("properties", {}).items()
             if "default" in field
         }
-        _validate(self.schema, self.defaults)
+        self.defaults = _validate(self.schema, defaults)
         self.current = _copy_settings(self.defaults)
 
     def local(self, *, defaults_only: bool = False) -> dict[str, Any]:
@@ -217,8 +225,7 @@ class SDKConfig:
                 and revision != payload["updated_at"]
             ):
                 logger.debug("wildedge: remote and bundled SDK config revisions differ")
-            merged = _merge(self.defaults, payload["config"])
-            _validate(self.schema, merged)
+            merged = _validate(self.schema, _merge(self.defaults, payload["config"]))
             result = _copy_settings(merged)
         except ConfigError as exc:
             self.current = self.defaults

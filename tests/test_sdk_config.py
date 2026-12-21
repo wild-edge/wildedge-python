@@ -168,6 +168,73 @@ def test_strict_error_identifies_invalid_field(urlopen):
 
 
 @pytest.mark.parametrize(
+    ("changed", "path"),
+    [
+        ({"delay_seconds": "fast"}, "benchmark_params.delay_seconds"),
+        ({"steps": ["first", False]}, "benchmark_params.steps[1]"),
+        ({"new_option": True}, "new_option"),
+    ],
+)
+def test_incompatible_revision_restores_all_local_defaults(urlopen, changed, path):
+    defaults = {"enabled": False, "delay_seconds": 2, "steps": ["first"]}
+    wildedge.set_config_schema(
+        {
+            "type": "object",
+            "x-wildedge": {"updated_at": "2026-10-01T10:00:00Z"},
+            "properties": {
+                "benchmark_params": {
+                    "type": "object",
+                    "default": defaults,
+                    "properties": {
+                        "enabled": {"type": "boolean"},
+                        "delay_seconds": {"type": "integer"},
+                        "steps": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "additionalProperties": False,
+                },
+            },
+        }
+    )
+    newer = "2026-10-02T10:00:00Z"
+    incompatible = {"benchmark_params": {"enabled": True, **changed}}
+    urlopen.side_effect = [
+        response({"benchmark_params": {"delay_seconds": 5}}, newer),
+        response(incompatible, newer),
+        response(incompatible, newer),
+        response({"benchmark_params": {"enabled": True}}, newer),
+    ]
+    assert wildedge.get_config(strict=True)["benchmark_params"]["delay_seconds"] == 5
+    with pytest.raises(wildedge.ConfigError) as error:
+        wildedge.get_config(strict=True)
+    assert path in str(error.value)
+    expected = {"benchmark_params": defaults}
+    assert wildedge.get_config(offline_only=True) == expected
+    assert wildedge.get_config(offline=True) == expected
+    assert wildedge.get_config() == expected
+    assert wildedge.get_config(strict=True) == {
+        "benchmark_params": {**defaults, "enabled": True}
+    }
+
+
+def test_integer_settings_are_safe_to_use_as_python_counts(urlopen):
+    wildedge.set_config_schema(
+        {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "default": [1.0],
+                }
+            },
+        }
+    )
+    urlopen.return_value = response({"counts": [2.0]})
+    assert type(wildedge.get_config(offline_only=True)["counts"][0]) is int
+    assert type(wildedge.get_config(strict=True)["counts"][0]) is int
+
+
+@pytest.mark.parametrize(
     ("field", "valid", "invalid"),
     [
         ({"type": "array", "items": {"type": "integer"}}, [1, 2.0], [1, True]),

@@ -71,16 +71,63 @@ the defaults are `{}`. Installing a schema resets the current settings to
 its defaults. Both calls also work on individual `WildEdge` clients.
 
 To confirm that a fresh response passed validation, use `strict=True`.
-Fetch and validation failures raise `wildedge.ConfigError`. A validation
-error includes the failing path, such as `$.detection.max_results`.
+Fetch and validation failures restore the full set of bundled defaults
+before raising `wildedge.ConfigError`. A validation error includes the
+failing path, such as `$.detection.max_results`.
 
 ```python
 try:
     settings = wildedge.get_config(strict=True)
 except wildedge.ConfigError as error:
     print(error)
-    settings = wildedge.get_config(offline=True)
+    settings = wildedge.get_config(offline_only=True)
 ```
+
+### Dictionary key hints
+
+For editor completions and static checks, generate a Python module from
+the same schema file that you bundle with your app. This runs offline.
+
+```bash
+wildedge config-hints schema.json > config_hints.py
+```
+
+```python
+from pathlib import Path
+
+import wildedge
+from config_hints import get_config
+
+wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
+settings = get_config()
+limit = settings["detection"]["max_results"]  # int
+```
+
+The generated module exposes dictionary keys and value types to editors
+through `TypedDict` under `TYPE_CHECKING`. At runtime it imports the original
+`wildedge.get_config` function and returns ordinary dictionaries. Regenerate
+the module when you change the bundled schema. Remote updates alone never
+change the hints.
+
+Keys supplied by defaults or listed in `required` are present after a valid
+merge. Other keys are optional. When targeting Python 3.10, type checkers
+treat all keys in a group with mixed optional and required keys as optional.
+Keys that appear only in defaults have type `Any`. Declare their types in
+`properties` to validate remote changes.
+
+### Keeping remote changes compatible
+
+The public endpoint returns values. The app validates them against its own
+bundled schema. A newer revision can still be compatible. Removed overrides
+revert to defaults, and a single incompatible value rejects the entire update.
+For example, if the dashboard changes a limit from an integer to a string,
+older clients keep their local defaults when they receive that string.
+
+Give each setting the app relies on a default and a declared type. Set
+`additionalProperties` to `false` on each object where unexpected keys should
+reject an update. Use numeric bounds for counts and delays and string enums
+for supported operations. A type check alone will accept a negative integer
+or an unknown operation name.
 
 ### Supported schema rules
 
