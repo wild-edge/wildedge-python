@@ -11,6 +11,8 @@ under Unreleased and move into a version section at release time.
   using the project DSN, merge overrides with bundled defaults and validate
   settings without new dependencies. Use `offline=True` to read local settings
   or `strict=True` to raise `wildedge.ConfigError` on refresh failure.
+- The SDK ships a `py.typed` marker so type checkers can use its inline
+  annotations, including the `dict[str, Any]` return type of `get_config()`.
 
 ### Changed
 

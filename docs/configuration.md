@@ -47,7 +47,10 @@ settings = wildedge.get_config()
 limit = settings["detection"]["max_results"]
 ```
 
-Each `get_config()` fetches the JSON response and merges its `config` object
+Both `wildedge.get_config()` and `client.get_config()` return `dict[str, Any]`.
+Keys are strings and values depend on the project's schema.
+
+Each online call fetches the JSON response and merges its `config` object
 into a fresh copy of the defaults. Objects merge recursively. Arrays and
 scalars replace the corresponding default. A remote limit of `5` keeps the
 confidence threshold at `0.8`. A limit of `50` invalidates the entire override.
