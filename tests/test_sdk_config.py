@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -167,53 +168,131 @@ def test_strict_error_identifies_invalid_field(urlopen):
         wildedge.get_config(strict=True)
 
 
+@pytest.fixture
+def benchmark_schema():
+    return {
+        "type": "object",
+        "x-wildedge": {"updated_at": "2026-10-01T10:00:00Z"},
+        "properties": {
+            "benchmark_params": {
+                "type": "object",
+                "default": {
+                    "benchmark_enabled": False,
+                    "delay_seconds": 2,
+                    "benchmark_steps": ["speech_to_text", "text_to_tool"],
+                },
+                "properties": {
+                    "benchmark_enabled": {"type": "boolean"},
+                    "delay_seconds": {"type": "integer", "minimum": 0},
+                    "benchmark_steps": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["speech_to_text", "text_to_tool"],
+                        },
+                    },
+                },
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def test_same_remote_config_can_pass_one_local_schema_and_fail_another(
+    urlopen, benchmark_schema
+):
+    current_app = wildedge.WildEdge(dsn=DSN)
+    current_app.set_config_schema(benchmark_schema)
+
+    older_app = wildedge.WildEdge(dsn=DSN)
+    benchmark_schema["x-wildedge"]["updated_at"] = "2026-09-01T10:00:00Z"
+    params = benchmark_schema["properties"]["benchmark_params"]
+    params["properties"]["delay_seconds"] = {"type": "string"}
+    params["default"]["delay_seconds"] = "local"
+    older_app.set_config_schema(benchmark_schema)
+
+    published = {"benchmark_params": {"benchmark_enabled": True, "delay_seconds": 2}}
+    urlopen.side_effect = [response(published), response(published)]
+    accepted = current_app.get_config(strict=True)
+    assert accepted["benchmark_params"]["benchmark_enabled"] is True
+
+    with pytest.raises(
+        wildedge.ConfigError,
+        match=r"^\$\.benchmark_params\.delay_seconds: expected string$",
+    ):
+        older_app.get_config(strict=True)
+
+    assert older_app.get_config(offline=True) == {"benchmark_params": params["default"]}
+    assert current_app.get_config(offline=True) == accepted
+    assert urlopen.call_count == 2
+
+
 @pytest.mark.parametrize(
-    ("changed", "path"),
+    ("changed", "error"),
     [
-        ({"delay_seconds": "fast"}, "benchmark_params.delay_seconds"),
-        ({"steps": ["first", False]}, "benchmark_params.steps[1]"),
-        ({"new_option": True}, "new_option"),
+        pytest.param(
+            {"delay_seconds": "fast"},
+            ".delay_seconds: expected integer",
+            id="changed-type",
+        ),
+        pytest.param(
+            {"delay_seconds": -1}, ".delay_seconds: below minimum", id="negative-delay"
+        ),
+        pytest.param(
+            {"benchmark_steps": ["speech_to_text", False]},
+            ".benchmark_steps[1]: expected string",
+            id="invalid-step-type",
+        ),
+        pytest.param(
+            {"benchmark_steps": ["unknown"]},
+            ".benchmark_steps[0]: value outside enum",
+            id="unsupported-step",
+        ),
+        pytest.param(
+            {"new_option": True},
+            "['new_option']: additional property is forbidden",
+            id="unexpected-key",
+        ),
     ],
 )
-def test_incompatible_revision_restores_all_local_defaults(urlopen, changed, path):
-    defaults = {"enabled": False, "delay_seconds": 2, "steps": ["first"]}
-    wildedge.set_config_schema(
-        {
-            "type": "object",
-            "x-wildedge": {"updated_at": "2026-10-01T10:00:00Z"},
-            "properties": {
-                "benchmark_params": {
-                    "type": "object",
-                    "default": defaults,
-                    "properties": {
-                        "enabled": {"type": "boolean"},
-                        "delay_seconds": {"type": "integer"},
-                        "steps": {"type": "array", "items": {"type": "string"}},
-                    },
-                    "additionalProperties": False,
-                },
-            },
-        }
-    )
+def test_incompatible_revision_restores_all_local_defaults(
+    urlopen, benchmark_schema, changed, error
+):
+    wildedge.set_config_schema(benchmark_schema)
+    defaults = benchmark_schema["properties"]["benchmark_params"]["default"]
     newer = "2026-10-02T10:00:00Z"
-    incompatible = {"benchmark_params": {"enabled": True, **changed}}
+    incompatible = {"benchmark_params": {"benchmark_enabled": True, **changed}}
     urlopen.side_effect = [
         response({"benchmark_params": {"delay_seconds": 5}}, newer),
         response(incompatible, newer),
         response(incompatible, newer),
-        response({"benchmark_params": {"enabled": True}}, newer),
+        response({"benchmark_params": {"benchmark_enabled": True}}, newer),
     ]
     assert wildedge.get_config(strict=True)["benchmark_params"]["delay_seconds"] == 5
-    with pytest.raises(wildedge.ConfigError) as error:
+
+    message = re.escape(f"$.benchmark_params{error}")
+    with pytest.raises(wildedge.ConfigError, match=f"^{message}$"):
         wildedge.get_config(strict=True)
-    assert path in str(error.value)
+
     expected = {"benchmark_params": defaults}
     assert wildedge.get_config(offline_only=True) == expected
     assert wildedge.get_config(offline=True) == expected
     assert wildedge.get_config() == expected
     assert wildedge.get_config(strict=True) == {
-        "benchmark_params": {**defaults, "enabled": True}
+        "benchmark_params": {**defaults, "benchmark_enabled": True}
     }
+
+
+def test_invalid_bundled_default_fails_before_any_request(urlopen, benchmark_schema):
+    benchmark_schema["properties"]["benchmark_params"]["default"]["delay_seconds"] = -1
+
+    with pytest.raises(
+        wildedge.ConfigError,
+        match=r"^\$\.benchmark_params\.delay_seconds: below minimum$",
+    ):
+        wildedge.set_config_schema(benchmark_schema)
+
+    urlopen.assert_not_called()
 
 
 def test_integer_settings_are_safe_to_use_as_python_counts(urlopen):
