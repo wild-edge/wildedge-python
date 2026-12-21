@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 import pytest
 
 import wildedge
+from wildedge import constants
 
 KEY = "4cc25bbb-ef10-4d74-b143-a123456789ab"
 HOST = "https://ingest.example:8443"
@@ -89,7 +90,12 @@ def test_partial_response_fills_missing_fields_without_sending_secret(
         "model": {"size": "tiny", "provider": "local"},
     }
     assert "revisions differ" in caplog.text
-    urlopen.assert_called_once_with(f"{HOST}/api/sdk-configs/{KEY}", timeout=5)
+    urlopen.assert_called_once()
+    request = urlopen.call_args.args[0]
+    assert request.full_url == f"{HOST}/api/sdk-configs/{KEY}"
+    assert request.get_method() == "GET"
+    assert dict(request.header_items()) == {"User-agent": constants.SDK_VERSION}
+    assert urlopen.call_args.kwargs == {"timeout": 5}
 
 
 def test_defaults_are_independent_of_caller_and_previous_responses(urlopen, schema):

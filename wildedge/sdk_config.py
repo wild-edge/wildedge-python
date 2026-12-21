@@ -10,6 +10,7 @@ from http.client import HTTPException
 from typing import Any
 from uuid import UUID
 
+from wildedge import constants
 from wildedge.logging import logger
 
 
@@ -163,7 +164,10 @@ def _fetch(host: str, project_uuid: UUID) -> dict:
         raise ConfigError("SDK Configs require an HTTP or HTTPS DSN")
     url = f"{host}/api/sdk-configs/{project_uuid}"
     try:
-        with urllib.request.urlopen(url, timeout=5) as response:
+        request = urllib.request.Request(
+            url, headers={"User-Agent": constants.SDK_VERSION}
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
             raw = response.read()
     except (OSError, HTTPException, ValueError) as exc:
         raise ConfigError(f"Config request failed ({type(exc).__name__})") from exc
