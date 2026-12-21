@@ -3,6 +3,7 @@
 import io
 import json
 import re
+import sys
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -11,24 +12,9 @@ import pytest
 import wildedge
 
 KEY = "4cc25bbb-ef10-4d74-b143-a123456789ab"
-DSN = f"https://ingest-secret@ingest.example:8443/{KEY}"
-DEFAULTS = {"detection": {"max_results": 3, "min_confidence": 0.8}}
-SCHEMA = {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-        "detection": {
-            "type": "object",
-            "properties": {
-                "max_results": {"type": "integer", "minimum": 1, "maximum": 10},
-                "min_confidence": {"type": "number", "minimum": 0, "maximum": 1},
-            },
-            "default": DEFAULTS["detection"],
-        }
-    },
-    "additionalProperties": False,
-    "x-wildedge": {"updated_at": "2026-10-01T10:00:00Z"},
-}
+HOST = "https://ingest.example:8443"
+DSN = f"https://secret@ingest.example:8443/{KEY}"
+REVISION = "2026-10-01T10:00:00Z"
 
 
 @pytest.fixture
@@ -45,310 +31,147 @@ def urlopen(monkeypatch):
         yield mock
 
 
-def response(config, updated_at="2026-10-01T10:00:00Z"):
-    return io.BytesIO(json.dumps({"config": config, "updated_at": updated_at}).encode())
-
-
-def test_module_api_from_environment(urlopen, caplog):
-    wildedge.set_config_schema(json.dumps(SCHEMA))
-    assert wildedge.get_config(offline_only=True) == DEFAULTS
-    urlopen.assert_not_called()
-
-    urlopen.return_value = response({"detection": {"max_results": 5}}, "later")
-    with caplog.at_level("DEBUG", logger="wildedge"):
-        settings = wildedge.get_config()
-    assert "revisions differ" in caplog.text
-    assert settings == {"detection": {"max_results": 5}}
-    settings["detection"]["max_results"] = 100
-    assert wildedge.get_config(offline_only=True) == DEFAULTS
-    urlopen.assert_called_once_with(
-        f"https://ingest.example:8443/api/sdk-configs/{KEY}", timeout=5
-    )
-
-
-def test_offline_only_without_schema_skips_client_initialization(urlopen):
-    with patch("wildedge.defaults._client_from_env") as create_client:
-        assert wildedge.get_config(offline_only=True) == {}
-        create_client.assert_not_called()
-    urlopen.assert_not_called()
-
-
-def test_offline_only_always_returns_fresh_defaults_after_a_fetch(urlopen):
-    client = wildedge.init(dsn=DSN)
-    client.set_config_schema(SCHEMA)
-    assert wildedge.get_config(offline_only=True) == DEFAULTS
-    urlopen.assert_not_called()
-
-    urlopen.return_value = response({"detection": {"max_results": 5}})
-    current = wildedge.get_config(strict=True)
-    assert current["detection"]["max_results"] == 5
-
-    defaults = wildedge.get_config(offline_only=True)
-    assert defaults == DEFAULTS
-    defaults["detection"].clear()
-    assert client.get_config(offline_only=True) == DEFAULTS
-    assert client.get_config(offline_only=True, strict=True) == DEFAULTS
-    assert current["detection"]["max_results"] == 5
-    urlopen.assert_called_once()
-
-
-def test_each_fetch_returns_only_published_fields(urlopen):
-    client = wildedge.init(dsn=DSN)
-    wildedge.set_config_schema(SCHEMA)
-    urlopen.side_effect = [
-        response({"detection": {"max_results": 5}}),
-        response({"detection": {"min_confidence": 0.9}}),
-        response({"detection": {}}),
-        response({}),
-    ]
-    assert client.get_config() == {"detection": {"max_results": 5}}
-    assert wildedge.get_config(offline_only=False) == {
-        "detection": {"min_confidence": 0.9}
-    }
-    assert client.get_config() == {"detection": {}}
-    assert client.get_config(strict=True) == {}
-    assert client.get_config(offline_only=True) == DEFAULTS
-    assert urlopen.call_count == 4
-
-
-@pytest.mark.parametrize(
-    ("published", "missing"),
-    [
-        ({}, "$.detection"),
-        ({"detection": {"max_results": 5}}, "$.detection.min_confidence"),
-    ],
-)
-def test_local_defaults_cannot_mask_missing_required_fields(
-    urlopen, published, missing
-):
-    schema = json.loads(json.dumps(SCHEMA))
-    schema["required"] = ["detection"]
-    schema["properties"]["detection"]["required"] = ["min_confidence"]
-    wildedge.set_config_schema(schema)
-    urlopen.side_effect = [response(published), response(published)]
-
-    with pytest.raises(
-        wildedge.ConfigError, match=rf"^{re.escape(missing)}: required field missing$"
-    ):
-        wildedge.get_config(strict=True)
-
-    assert wildedge.get_config() == DEFAULTS
-    assert wildedge.get_config(offline_only=True) == DEFAULTS
-
-
-def test_empty_schema_and_client_isolation(urlopen):
-    data = {"free": [1, False, None, {"x": "hello"}]}
-    first = wildedge.WildEdge(dsn=DSN)
-    second = wildedge.WildEdge(dsn=DSN)
-    first.set_config_schema({})
-    urlopen.return_value = response(data)
-    assert first.get_config() == data
-    assert second.get_config(offline_only=True) == {}
-    first.set_config_schema(SCHEMA)
-    assert first.get_config(offline_only=True) == DEFAULTS
-
-
-def test_schema_and_settings_are_defensively_copied(urlopen):
-    schema = json.loads(json.dumps(SCHEMA))
-    wildedge.set_config_schema(schema)
-    schema["properties"]["detection"]["default"].clear()
-    wildedge.get_config(offline_only=True)["detection"].clear()
-    assert wildedge.get_config(offline_only=True) == DEFAULTS
-    urlopen.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "override",
-    [
-        {"detection": None},
-        {"detection": {"max_results": True}},
-        {"detection": {"max_results": 0}},
-        {"detection": {"max_results": 3.5}},
-        {"detection": {"min_confidence": False}},
-        {"detection": {"min_confidence": 1.1}},
-        {"unknown": "secret-value"},
-    ],
-)
-def test_invalid_override_rejected_even_with_matching_revision(
-    urlopen, override, caplog
-):
-    wildedge.set_config_schema(SCHEMA)
-    urlopen.side_effect = [response(override), response(override)]
-    with caplog.at_level("WARNING", logger="wildedge"):
-        assert wildedge.get_config() == DEFAULTS
-    assert "using bundled defaults" in caplog.text
-    assert "secret-value" not in caplog.text
-    with pytest.raises(wildedge.ConfigError, match=r"^\$"):
-        wildedge.get_config(strict=True)
-
-
-def test_strict_error_identifies_invalid_field(urlopen):
-    wildedge.set_config_schema(SCHEMA)
-    urlopen.return_value = response({"detection": {"max_results": 11}})
-    with pytest.raises(
-        wildedge.ConfigError, match=r"\$.detection.max_results: above maximum"
-    ):
-        wildedge.get_config(strict=True)
+def response(config, revision=REVISION):
+    return io.BytesIO(json.dumps({"config": config, "updated_at": revision}).encode())
 
 
 @pytest.fixture
-def benchmark_schema():
+def schema():
     return {
         "type": "object",
-        "x-wildedge": {"updated_at": "2026-10-01T10:00:00Z"},
+        "x-wildedge": {"updated_at": REVISION},
         "properties": {
             "benchmark_params": {
                 "type": "object",
-                "default": {
-                    "benchmark_enabled": False,
-                    "delay_seconds": 2,
-                    "benchmark_steps": ["speech_to_text", "text_to_tool"],
-                },
                 "properties": {
-                    "benchmark_enabled": {"type": "boolean"},
-                    "delay_seconds": {"type": "integer", "minimum": 0},
-                    "benchmark_steps": {
+                    "enabled": {"type": "boolean"},
+                    "delay_seconds": {"type": "integer", "minimum": 0, "maximum": 10},
+                    "steps": {
                         "type": "array",
-                        "items": {
-                            "type": "string",
-                            "enum": ["speech_to_text", "text_to_tool"],
-                        },
+                        "items": {"type": "string", "enum": ["a", "b"]},
                     },
+                    "model": {"type": "object"},
+                },
+                "required": ["delay_seconds"],
+                "default": {
+                    "enabled": True,
+                    "delay_seconds": 2,
+                    "steps": ["a"],
+                    "model": {"size": "tiny"},
                 },
                 "additionalProperties": False,
             },
         },
+        "required": ["benchmark_params"],
     }
 
 
-def test_same_remote_config_can_pass_one_local_schema_and_fail_another(
-    urlopen, benchmark_schema
+def test_partial_response_fills_missing_fields_without_sending_secret(
+    urlopen, schema, caplog
 ):
-    current_app = wildedge.WildEdge(dsn=DSN)
-    current_app.set_config_schema(benchmark_schema)
+    wildedge.set_config_schema(json.dumps(schema))
+    urlopen.return_value = response(
+        {
+            "benchmark_params": {
+                "enabled": False,
+                "steps": [],
+                "model": {"provider": "local"},
+            }
+        },
+        "newer",
+    )
+    with caplog.at_level("DEBUG", logger="wildedge"):
+        params = wildedge.get_config(strict=True)["benchmark_params"]
+    assert params == {
+        "enabled": False,
+        "delay_seconds": 2,
+        "steps": [],
+        "model": {"size": "tiny", "provider": "local"},
+    }
+    assert "revisions differ" in caplog.text
+    urlopen.assert_called_once_with(f"{HOST}/api/sdk-configs/{KEY}", timeout=5)
 
-    older_app = wildedge.WildEdge(dsn=DSN)
-    benchmark_schema["x-wildedge"]["updated_at"] = "2026-09-01T10:00:00Z"
-    params = benchmark_schema["properties"]["benchmark_params"]
+
+def test_defaults_are_independent_of_caller_and_previous_responses(urlopen, schema):
+    client = wildedge.init(dsn=DSN)
+    client.set_config_schema(schema)
+    original = client.get_config(offline_only=True)
+    schema["properties"]["benchmark_params"]["default"].clear()
+    wildedge.get_config(offline_only=True)["benchmark_params"].clear()
+    urlopen.assert_not_called()
+    urlopen.side_effect = [
+        response({"benchmark_params": {"delay_seconds": 0.0}}),
+        response({}),
+        response({"benchmark_params": {}}),
+    ]
+    delay = client.get_config()["benchmark_params"]["delay_seconds"]
+    assert type(delay) is int
+    assert delay == 0
+    client.get_config(strict=True)["benchmark_params"]["steps"].clear()
+    assert wildedge.get_config() == original
+    assert client.get_config(offline_only=True, strict=True) == original
+    assert urlopen.call_count == 3
+
+
+def test_same_response_can_pass_one_local_schema_and_fail_another(urlopen, schema):
+    current = wildedge.WildEdge(dsn=DSN)
+    current.set_config_schema(schema)
+    older = wildedge.WildEdge(dsn=DSN)
+    params = schema["properties"]["benchmark_params"]
     params["properties"]["delay_seconds"] = {"type": "string"}
     params["default"]["delay_seconds"] = "local"
-    older_app.set_config_schema(benchmark_schema)
+    older.set_config_schema(schema)
 
-    published = {"benchmark_params": {"benchmark_enabled": True, "delay_seconds": 2}}
+    published = {"benchmark_params": {"delay_seconds": 5}}
     urlopen.side_effect = [response(published), response(published)]
-    accepted = current_app.get_config(strict=True)
-    assert accepted == published
-
+    assert current.get_config(strict=True)["benchmark_params"]["delay_seconds"] == 5
     with pytest.raises(
         wildedge.ConfigError,
         match=r"^\$\.benchmark_params\.delay_seconds: expected string$",
     ):
-        older_app.get_config(strict=True)
-
-    assert older_app.get_config(offline_only=True) == {
+        older.get_config(strict=True)
+    assert older.get_config(offline_only=True) == {
         "benchmark_params": params["default"]
     }
-    assert (
-        current_app.get_config(offline_only=True)["benchmark_params"]["delay_seconds"]
-        == 2
-    )
-    assert urlopen.call_count == 2
 
 
 @pytest.mark.parametrize(
-    ("changed", "error"),
+    ("changes", "error"),
     [
-        pytest.param(
-            {"delay_seconds": "fast"},
-            ".delay_seconds: expected integer",
-            id="changed-type",
-        ),
-        pytest.param(
-            {"delay_seconds": -1}, ".delay_seconds: below minimum", id="negative-delay"
-        ),
-        pytest.param(
-            {"benchmark_steps": ["speech_to_text", False]},
-            ".benchmark_steps[1]: expected string",
-            id="invalid-step-type",
-        ),
-        pytest.param(
-            {"benchmark_steps": ["unknown"]},
-            ".benchmark_steps[0]: value outside enum",
-            id="unsupported-step",
-        ),
-        pytest.param(
-            {"new_option": True},
-            "['new_option']: additional property is forbidden",
-            id="unexpected-key",
-        ),
+        ({"delay_seconds": None}, ".delay_seconds: expected integer"),
+        ({"delay_seconds": True}, ".delay_seconds: expected integer"),
+        ({"delay_seconds": 2.5}, ".delay_seconds: expected integer"),
+        ({"delay_seconds": -1}, ".delay_seconds: below minimum"),
+        ({"delay_seconds": 11}, ".delay_seconds: above maximum"),
+        ({"steps": ["a", False]}, ".steps[1]: expected string"),
+        ({"steps": ["bad"]}, ".steps[0]: value outside enum"),
+        ({"extra": 1}, "['extra']: additional property is forbidden"),
     ],
 )
-def test_incompatible_revision_restores_all_local_defaults(
-    urlopen, benchmark_schema, changed, error
+def test_bad_update_rejects_all_overrides_and_next_fetch_recovers(
+    urlopen, schema, changes, error
 ):
-    wildedge.set_config_schema(benchmark_schema)
-    defaults = benchmark_schema["properties"]["benchmark_params"]["default"]
-    newer = "2026-10-02T10:00:00Z"
-    incompatible = {"benchmark_params": {"benchmark_enabled": True, **changed}}
-    urlopen.side_effect = [
-        response({"benchmark_params": {"delay_seconds": 5}}, newer),
-        response(incompatible, newer),
-        response(incompatible, newer),
-        response({"benchmark_params": {"benchmark_enabled": True}}, newer),
-    ]
-    assert wildedge.get_config(strict=True)["benchmark_params"]["delay_seconds"] == 5
-
+    wildedge.set_config_schema(schema)
+    bad = {"benchmark_params": {"enabled": False, **changes}}
+    good = {"benchmark_params": {"enabled": False}}
+    urlopen.side_effect = [response(bad, "newer"), response(bad), response(good)]
     message = re.escape(f"$.benchmark_params{error}")
     with pytest.raises(wildedge.ConfigError, match=f"^{message}$"):
         wildedge.get_config(strict=True)
-
-    expected = {"benchmark_params": defaults}
-    assert wildedge.get_config(offline_only=True) == expected
-    assert wildedge.get_config() == expected
-    assert wildedge.get_config(strict=True) == {
-        "benchmark_params": {"benchmark_enabled": True}
-    }
-
-
-def test_invalid_bundled_default_fails_before_any_request(urlopen, benchmark_schema):
-    benchmark_schema["properties"]["benchmark_params"]["default"]["delay_seconds"] = -1
-
-    with pytest.raises(
-        wildedge.ConfigError,
-        match=r"^\$\.benchmark_params\.delay_seconds: below minimum$",
-    ):
-        wildedge.set_config_schema(benchmark_schema)
-
-    urlopen.assert_not_called()
-
-
-def test_integer_settings_are_safe_to_use_as_python_counts(urlopen):
-    wildedge.set_config_schema(
-        {
-            "type": "object",
-            "properties": {
-                "counts": {
-                    "type": "array",
-                    "items": {"type": "integer"},
-                    "default": [1.0],
-                }
-            },
-        }
-    )
-    urlopen.return_value = response({"counts": [2.0]})
-    assert type(wildedge.get_config(offline_only=True)["counts"][0]) is int
-    assert type(wildedge.get_config(strict=True)["counts"][0]) is int
+    defaults = wildedge.get_config(offline_only=True)
+    assert wildedge.get_config() == defaults
+    assert defaults["benchmark_params"]["enabled"] is True
+    assert wildedge.get_config(strict=True)["benchmark_params"]["enabled"] is False
 
 
 @pytest.mark.parametrize(
     ("field", "valid", "invalid"),
     [
-        ({"type": "array", "items": {"type": "integer"}}, [1, 2.0], [1, True]),
-        ({"type": "string", "enum": ["fast", "slow"]}, "fast", "medium"),
+        ({"type": "number"}, 0.5, True),
+        ({"type": "boolean"}, True, 1),
         ({"type": "string", "minLength": 2}, "ab", "a"),
         ({"type": "string", "maxLength": 2}, "ab", "abc"),
         ({"type": "object", "required": ["a"]}, {"a": 1}, {}),
-        ({"type": "boolean"}, True, 1),
         ({"type": "null"}, None, False),
     ],
 )
@@ -356,33 +179,69 @@ def test_field_rules(urlopen, field, valid, invalid):
     wildedge.set_config_schema({"type": "object", "properties": {"x": field}})
     urlopen.side_effect = [response({"x": valid}), response({"x": invalid})]
     assert wildedge.get_config(strict=True) == {"x": valid}
-    assert wildedge.get_config() == {}
+    with pytest.raises(wildedge.ConfigError, match=r"^\$\.x"):
+        wildedge.get_config(strict=True)
 
 
-@pytest.mark.parametrize(
-    "schema",
-    [
-        "bad JSON",
-        "[]",
-        {"type": "object", "required": ["missing"]},
-        {"type": "object", "additionalProperties": {}},
-        {"type": "object", "properties": {"x": {"type": "integer", "default": False}}},
-        {"type": "object", "properties": {"x": {"type": "string", "pattern": "x"}}},
-        {"type": "object", "properties": {"x": {"type": "string", "enum": []}}},
-        {"type": "object", "properties": {"x": {"type": "integer", "minimum": "1"}}},
-        {"type": "object", "$ref": "https://example.com/schema"},
-    ],
-)
-def test_invalid_schema_leaves_previous_settings_intact(urlopen, schema):
-    wildedge.set_config_schema(SCHEMA)
-    with pytest.raises(wildedge.ConfigError):
+def test_invalid_defaults_leave_previous_schema_installed(urlopen, schema):
+    wildedge.set_config_schema(schema)
+    schema["properties"]["benchmark_params"]["default"]["delay_seconds"] = -1
+    with pytest.raises(
+        wildedge.ConfigError,
+        match=r"^\$\.benchmark_params\.delay_seconds: below minimum$",
+    ):
         wildedge.set_config_schema(schema)
-    assert wildedge.get_config(offline_only=True) == DEFAULTS
+    assert (
+        wildedge.get_config(offline_only=True)["benchmark_params"]["delay_seconds"] == 2
+    )
     urlopen.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    "raw",
+    "bad",
+    [
+        "invalid",
+        "[]",
+        None,
+        {"type": "string"},
+        {"type": ["object"]},
+        {"properties": {"x": False}},
+        {"properties": {"x": {"type": "integer", "minimum": "1"}}},
+        {"properties": {"x": {"type": "string", "enum": []}}},
+        {"required": ["missing"]},
+        {"additionalProperties": {}},
+        {"$ref": "external"},
+        {"value": float("nan")},
+    ],
+)
+def test_rejects_invalid_schemas(urlopen, bad):
+    with pytest.raises(wildedge.ConfigError):
+        wildedge.set_config_schema(
+            {"type": "object", **bad} if isinstance(bad, dict) else bad
+        )
+    urlopen.assert_not_called()
+
+
+def test_rejects_defaults_too_deep_to_copy(urlopen):
+    depth = sys.getrecursionlimit() * 3 // 4
+    nested = "[" * depth + "]" * depth
+    schema = (
+        '{"type":"object","properties":{"a":{"type":"array","default":' + nested + "}}}"
+    )
+    with pytest.raises(wildedge.ConfigError):
+        wildedge.set_config_schema(schema)
+    urlopen.assert_not_called()
+
+
+def test_empty_schema_accepts_arbitrary_settings(urlopen):
+    wildedge.set_config_schema({})
+    data = {"free": [1, False, None, {"x": "hello"}]}
+    urlopen.return_value = response(data)
+    assert wildedge.get_config(strict=True) == data
+
+
+@pytest.mark.parametrize(
+    "bad",
     [
         b"oops",
         b"[]",
@@ -390,29 +249,31 @@ def test_invalid_schema_leaves_previous_settings_intact(urlopen, schema):
         b'{"config":[]}',
         b'{"config":{"x":NaN}}',
         b'{"config":{"x":1e999}}',
+        TimeoutError(),
+        HTTPError("", 404, "", {}, None),
     ],
 )
-def test_malformed_responses(urlopen, raw):
-    urlopen.side_effect = [io.BytesIO(raw), io.BytesIO(raw)]
-    assert wildedge.get_config() == {}
+def test_fetch_errors_even_with_empty_schema(urlopen, bad):
+    if isinstance(bad, bytes):
+        urlopen.side_effect = [io.BytesIO(bad), io.BytesIO(bad)]
+    else:
+        urlopen.side_effect = bad
     with pytest.raises(wildedge.ConfigError):
         wildedge.get_config(strict=True)
+    assert wildedge.get_config() == {}
 
 
-@pytest.mark.parametrize("error", [TimeoutError(), HTTPError("", 404, "", {}, None)])
-def test_network_fallback(urlopen, error):
-    wildedge.set_config_schema(SCHEMA)
-    urlopen.side_effect = error
-    assert wildedge.get_config() == DEFAULTS
-    with pytest.raises(wildedge.ConfigError, match="request failed"):
-        wildedge.get_config(strict=True)
-
-
-@pytest.mark.parametrize("dsn", ["", "https://secret@ingest.example/old-key"])
-def test_missing_dsn_or_legacy_key(urlopen, monkeypatch, dsn):
+@pytest.mark.parametrize(
+    "dsn",
+    ["", "https://secret@ingest.example/old-key", f"ftp://secret@example.org/{KEY}"],
+)
+def test_unusable_dsn_skips_network(urlopen, monkeypatch, schema, dsn):
     monkeypatch.setenv("WILDEDGE_DSN", dsn)
-    wildedge.set_config_schema(SCHEMA)
-    assert wildedge.get_config() == DEFAULTS
+    with patch("wildedge.defaults._client_from_env") as create:
+        assert wildedge.get_config(offline_only=True) == {}
+        create.assert_not_called()
+    wildedge.set_config_schema(schema)
+    assert wildedge.get_config() == wildedge.get_config(offline_only=True)
     with pytest.raises(wildedge.ConfigError):
         wildedge.get_config(strict=True)
     urlopen.assert_not_called()

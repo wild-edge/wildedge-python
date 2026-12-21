@@ -63,7 +63,7 @@ def set_config_schema(json_schema: dict[str, Any] | str) -> None:
 
 
 def get_config(offline_only: bool = False, *, strict: bool = False) -> dict[str, Any]:
-    """Fetch only published fields or use offline_only=True for bundled defaults."""
+    """Fetch validated settings or use offline_only=True for bundled defaults."""
     client = peek_default_client() if offline_only else get_client()
     if client is None:
         # No schema has been registered. Avoid starting the telemetry client.

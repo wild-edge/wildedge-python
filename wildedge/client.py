@@ -5,6 +5,7 @@ import time
 import uuid
 import weakref
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, ClassVar
 from urllib.parse import urlparse
@@ -475,22 +476,23 @@ class WildEdge:
     def get_config(
         self, offline_only: bool = False, *, strict: bool = False
     ) -> dict[str, Any]:
-        """Fetch and validate settings or return the bundled defaults.
+        """Fetch validated settings, filling missing fields from bundled defaults.
 
-        A successful fetch returns only published fields. Use offline_only=True
-        to read a fresh copy of the defaults without a network request.
-        A failed refresh returns bundled defaults unless strict=True, in which
-        case it raises ConfigError. No telemetry credentials are sent.
+        offline_only skips the request. strict raises ConfigError on a failed
+        fetch or validation instead of returning the defaults.
         """
         config = self._sdk_config
-        if offline_only:
-            return config.copy_defaults()
-        if self.closed or self.destination is None:
-            if strict:
-                raise ConfigError("SDK Configs require an active client with a DSN")
-            return config.copy_defaults()
-        _, host, project_key = self.destination
-        return config.refresh(host, project_key, strict=strict)
+        if not offline_only and self.destination and not self.closed:
+            _, host, project_key = self.destination
+            try:
+                return config.fetch(host, project_key)
+            except ConfigError as exc:
+                if strict:
+                    raise
+                logger.warning("wildedge: %s, using bundled defaults", exc)
+        elif strict and not offline_only:
+            raise ConfigError("SDK Configs require an active client with a DSN")
+        return deepcopy(config.defaults)
 
     def publish(self, event_dict: dict) -> None:
         if self.closed or self.noop:

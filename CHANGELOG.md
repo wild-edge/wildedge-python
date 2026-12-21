@@ -7,15 +7,11 @@ under Unreleased and move into a version section at release time.
 
 ### Added
 
-- `wildedge.set_config_schema()` and `wildedge.get_config()` let apps fetch
-  and validate published SDK settings using the project DSN. Apps decide
-  how to combine settings with defaults. Use `offline_only=True` for bundled
-  defaults or `strict=True` to raise `wildedge.ConfigError` on refresh failure.
-- The SDK ships a `py.typed` marker so type checkers can use its inline
-  annotations, including the `dict[str, Any]` return type of `get_config()`.
-- `wildedge config-hints schema.json` generates optional dictionary key and
-  value hints from a local schema. Settings remain ordinary dictionaries.
-  Schema integers such as `2.0` are returned as Python `int` values.
+- `wildedge.get_config()` fetches project settings, fills missing fields
+  from defaults and validates the result against the schema registered with
+  `wildedge.set_config_schema()`. Use `offline_only=True` to skip fetching or
+  `strict=True` to raise `ConfigError` on failure. The SDK ships `py.typed`
+  and offers `wildedge config-hints` for schema-specific key completions.
 
 ### Changed
 

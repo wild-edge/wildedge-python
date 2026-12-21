@@ -32,14 +32,13 @@ def generate_config_hints(schema: str | dict[str, Any]) -> str:
             item = hint(field["items"]) if "items" in field else "t.Any"
             return f"list[{item}]"
 
-        # A local default does not guarantee that the server publishes the key.
         defaults = default if isinstance(default, dict) else {}
-        required = set(field.get("required", ()))
+        required = set(field.get("required", ())) | defaults.keys()
         fields = {
             key: hint(child, defaults.get(key))
             for key, child in field.get("properties", {}).items()
         }
-        for key in sorted((required | defaults.keys()) - fields.keys()):
+        for key in sorted(required - fields.keys()):
             fields[key] = "t.Any"
         if not fields:
             return "dict[str, t.Any]"

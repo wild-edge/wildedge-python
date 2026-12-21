@@ -241,25 +241,18 @@ For advanced options (batching, queue tuning, dead-letter storage, attachments),
 
 ### SDK Configs
 
-With `WILDEDGE_DSN` set, load the JSON Schema downloaded from the dashboard
-and fetch the project's published settings.
+With `WILDEDGE_DSN` set, register the dashboard schema and fetch validated
+settings. Missing fields inherit their bundled defaults.
 
 ```python
-from pathlib import Path
-
 import wildedge
 
-wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
+wildedge.set_config_schema(json_schema)
 settings = wildedge.get_config()
-defaults = wildedge.get_config(offline_only=True)
 ```
 
-The SDK validates the published dictionary and returns only its fields.
-Your app decides how to combine them with defaults.
-Use `get_config(strict=True)` to raise `wildedge.ConfigError` on a failed fetch
-or validation. For optional [dictionary key hints](docs/configuration.md#dictionary-key-hints),
-run `wildedge config-hints schema.json > config_hints.py`. See
-[SDK Configs](docs/configuration.md#sdk-configs) for schema rules and fallback behavior.
+See [SDK Configs](docs/configuration.md#sdk-configs) for offline defaults,
+error handling and optional dictionary key hints.
 
 ## Security & Privacy
 
