@@ -82,7 +82,7 @@ if TYPE_CHECKING:
 {indent(declarations, "    ")}
 
     def get_config(
-        offline: bool = False, *, offline_only: bool = False, strict: bool = False
+        offline_only: bool = False, *, strict: bool = False
     ) -> {result}: ...
 else:
     from wildedge import get_config as get_config

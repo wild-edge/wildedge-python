@@ -53,7 +53,7 @@ def response(config, updated_at="2026-10-01T10:00:00Z"):
 
 def test_module_api_from_environment(urlopen, caplog):
     wildedge.set_config_schema(json.dumps(SCHEMA))
-    assert wildedge.get_config(offline=True) == DEFAULTS
+    assert wildedge.get_config(offline_only=True) == DEFAULTS
     urlopen.assert_not_called()
 
     urlopen.return_value = response({"detection": {"max_results": 5}}, "later")
@@ -62,7 +62,7 @@ def test_module_api_from_environment(urlopen, caplog):
     assert "revisions differ" in caplog.text
     assert settings == {"detection": {"max_results": 5, "min_confidence": 0.8}}
     settings["detection"]["max_results"] = 100
-    assert wildedge.get_config(offline=True)["detection"]["max_results"] == 5
+    assert wildedge.get_config(offline_only=True) == DEFAULTS
     urlopen.assert_called_once_with(
         f"https://ingest.example:8443/api/sdk-configs/{KEY}", timeout=5
     )
@@ -75,7 +75,7 @@ def test_offline_only_without_schema_skips_client_initialization(urlopen):
     urlopen.assert_not_called()
 
 
-def test_offline_only_ignores_overrides_and_preserves_current_settings(urlopen):
+def test_offline_only_always_returns_fresh_defaults_after_a_fetch(urlopen):
     client = wildedge.init(dsn=DSN)
     client.set_config_schema(SCHEMA)
     assert wildedge.get_config(offline_only=True) == DEFAULTS
@@ -89,8 +89,8 @@ def test_offline_only_ignores_overrides_and_preserves_current_settings(urlopen):
     assert defaults == DEFAULTS
     defaults["detection"].clear()
     assert client.get_config(offline_only=True) == DEFAULTS
-    assert client.get_config(offline=True, offline_only=True, strict=True) == DEFAULTS
-    assert wildedge.get_config(offline=True) == current
+    assert client.get_config(offline_only=True, strict=True) == DEFAULTS
+    assert current["detection"]["max_results"] == 5
     urlopen.assert_called_once()
 
 
@@ -104,11 +104,11 @@ def test_refresh_replaces_overrides_and_invalidates_bad_settings(urlopen):
         response({"detection": {"max_results": 1}}),
     ]
     assert client.get_config()["detection"]["max_results"] == 5
-    assert wildedge.get_config(offline=False) == {
+    assert wildedge.get_config(offline_only=False) == {
         "detection": {"max_results": 3, "min_confidence": 0.9}
     }
     assert client.get_config() == DEFAULTS
-    assert client.get_config(offline=True) == DEFAULTS
+    assert client.get_config(offline_only=True) == DEFAULTS
     assert client.get_config(strict=True)["detection"]["max_results"] == 1
     assert urlopen.call_count == 4
 
@@ -120,17 +120,17 @@ def test_empty_schema_and_client_isolation(urlopen):
     first.set_config_schema({})
     urlopen.return_value = response(data)
     assert first.get_config() == data
-    assert second.get_config(offline=True) == {}
+    assert second.get_config(offline_only=True) == {}
     first.set_config_schema(SCHEMA)
-    assert first.get_config(offline=True) == DEFAULTS
+    assert first.get_config(offline_only=True) == DEFAULTS
 
 
 def test_schema_and_settings_are_defensively_copied(urlopen):
     schema = json.loads(json.dumps(SCHEMA))
     wildedge.set_config_schema(schema)
     schema["properties"]["detection"]["default"].clear()
-    wildedge.get_config(offline=True)["detection"].clear()
-    assert wildedge.get_config(offline=True) == DEFAULTS
+    wildedge.get_config(offline_only=True)["detection"].clear()
+    assert wildedge.get_config(offline_only=True) == DEFAULTS
     urlopen.assert_not_called()
 
 
@@ -222,8 +222,13 @@ def test_same_remote_config_can_pass_one_local_schema_and_fail_another(
     ):
         older_app.get_config(strict=True)
 
-    assert older_app.get_config(offline=True) == {"benchmark_params": params["default"]}
-    assert current_app.get_config(offline=True) == accepted
+    assert older_app.get_config(offline_only=True) == {
+        "benchmark_params": params["default"]
+    }
+    assert (
+        current_app.get_config(offline_only=True)["benchmark_params"]["delay_seconds"]
+        == 2
+    )
     assert urlopen.call_count == 2
 
 
@@ -276,7 +281,6 @@ def test_incompatible_revision_restores_all_local_defaults(
 
     expected = {"benchmark_params": defaults}
     assert wildedge.get_config(offline_only=True) == expected
-    assert wildedge.get_config(offline=True) == expected
     assert wildedge.get_config() == expected
     assert wildedge.get_config(strict=True) == {
         "benchmark_params": {**defaults, "benchmark_enabled": True}
@@ -350,7 +354,7 @@ def test_invalid_schema_leaves_previous_settings_intact(urlopen, schema):
     wildedge.set_config_schema(SCHEMA)
     with pytest.raises(wildedge.ConfigError):
         wildedge.set_config_schema(schema)
-    assert wildedge.get_config(offline=True) == DEFAULTS
+    assert wildedge.get_config(offline_only=True) == DEFAULTS
     urlopen.assert_not_called()
 
 

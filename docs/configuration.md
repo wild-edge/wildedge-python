@@ -54,25 +54,17 @@ Each online call fetches the JSON response and merges its `config` object
 into a fresh copy of the defaults. Objects merge recursively. Arrays and
 scalars replace the corresponding default. A remote limit of `5` keeps the
 confidence threshold at `0.8`. A limit of `50` invalidates the entire override.
-If the fetch, parsing or validation fails, the SDK restores and returns the
+If the fetch, parsing or validation fails, the SDK returns the
 bundled defaults. Without a DSN, it returns the defaults locally.
 
-Both local modes skip the network and return independent copies. If a
-successful fetch raises the camera limit to `5`, the two calls differ.
-
-| Call | Settings returned | Camera limit |
-|---|---|---|
-| `get_config(offline_only=True)` | Bundled schema defaults | `3` |
-| `get_config(offline=True)` | Current in-memory settings | `5` |
-
-Reading the defaults leaves the current settings unchanged. If both flags
-are set, `offline_only=True` takes precedence. Before you register a schema,
-the defaults are `{}`. Installing a schema resets the current settings to
-its defaults. Both calls also work on individual `WildEdge` clients.
+`get_config(offline_only=True)` skips the network and returns a fresh copy
+of the bundled defaults. The camera limit is always `3` in this mode, even
+after a successful fetch returned `5`. Before you register a schema, the
+defaults are `{}`. Keep the dictionary returned by `get_config()` if you
+want to reuse fetched settings without another request.
 
 To confirm that a fresh response passed validation, use `strict=True`.
-Fetch and validation failures restore the full set of bundled defaults
-before raising `wildedge.ConfigError`. A validation error includes the
+Fetch and validation failures raise `wildedge.ConfigError`. A validation error includes the
 failing path, such as `$.detection.max_results`.
 
 ```python

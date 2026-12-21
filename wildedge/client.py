@@ -469,27 +469,26 @@ class WildEdge:
         self.attachment_uploader = None
 
     def set_config_schema(self, json_schema: dict[str, Any] | str) -> None:
-        """Validate and install a bundled SDK schema, resetting local settings."""
+        """Validate and install a bundled SDK schema and its defaults."""
         self._sdk_config = SDKConfig(json_schema)
 
     def get_config(
-        self, offline: bool = False, *, offline_only: bool = False, strict: bool = False
+        self, offline_only: bool = False, *, strict: bool = False
     ) -> dict[str, Any]:
-        """Fetch and validate settings or read them locally.
+        """Fetch and validate settings or return the bundled defaults.
 
-        offline_only=True always returns the bundled defaults. offline=True
-        returns the current settings, including any active remote overrides.
-        Both modes skip the network and leave the current settings unchanged.
+        offline_only=True always skips the network and returns a fresh copy
+        of the defaults, even after a successful fetch.
         A failed refresh returns bundled defaults unless strict=True, in which
         case it raises ConfigError. No telemetry credentials are sent.
         """
         config = self._sdk_config
-        if offline_only or offline:
-            return config.local(defaults_only=offline_only)
+        if offline_only:
+            return config.copy_defaults()
         if self.closed or self.destination is None:
             if strict:
                 raise ConfigError("SDK Configs require an active client with a DSN")
-            return config.local()
+            return config.copy_defaults()
         _, host, project_key = self.destination
         return config.refresh(host, project_key, strict=strict)
 

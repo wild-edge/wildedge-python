@@ -192,7 +192,7 @@ def _fetch(host: str, project_key: str) -> dict:
 
 
 class SDKConfig:
-    """One client's bundled schema, offline defaults and active settings."""
+    """One client's bundled schema and validated offline defaults."""
 
     def __init__(self, schema: dict[str, Any] | str):
         if isinstance(schema, dict):
@@ -209,11 +209,10 @@ class SDKConfig:
             for name, field in self.schema.get("properties", {}).items()
             if "default" in field
         }
-        self.defaults = _validate(self.schema, defaults)
-        self.current = _copy_settings(self.defaults)
+        self.defaults = _copy_settings(_validate(self.schema, defaults))
 
-    def local(self, *, defaults_only: bool = False) -> dict[str, Any]:
-        return _copy_settings(self.defaults if defaults_only else self.current)
+    def copy_defaults(self) -> dict[str, Any]:
+        return _copy_settings(self.defaults)
 
     def refresh(self, host: str, project_key: str, *, strict: bool) -> dict[str, Any]:
         try:
@@ -228,11 +227,9 @@ class SDKConfig:
             merged = _validate(self.schema, _merge(self.defaults, payload["config"]))
             result = _copy_settings(merged)
         except ConfigError as exc:
-            self.current = self.defaults
             if strict:
                 raise
             logger.warning("wildedge: %s, using bundled defaults", exc)
-            return _copy_settings(self.defaults)
-        self.current = merged
+            return self.copy_defaults()
         logger.debug("wildedge: remote SDK config passed validation")
         return result
