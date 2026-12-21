@@ -473,16 +473,19 @@ class WildEdge:
         self._sdk_config = SDKConfig(json_schema)
 
     def get_config(
-        self, offline: bool = False, *, strict: bool = False
+        self, offline: bool = False, *, offline_only: bool = False, strict: bool = False
     ) -> dict[str, Any]:
-        """Fetch and validate settings, or read the local copy when offline.
+        """Fetch and validate settings or read them locally.
 
+        offline_only=True always returns the bundled defaults. offline=True
+        returns the current settings, including any active remote overrides.
+        Both modes skip the network and leave the current settings unchanged.
         A failed refresh returns bundled defaults unless strict=True, in which
         case it raises ConfigError. No telemetry credentials are sent.
         """
         config = self._sdk_config
-        if offline:
-            return config.local()
+        if offline_only or offline:
+            return config.local(defaults_only=offline_only)
         if self.closed or self.destination is None:
             if strict:
                 raise ConfigError("SDK Configs require an active client with a DSN")

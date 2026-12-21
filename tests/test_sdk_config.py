@@ -67,6 +67,32 @@ def test_module_api_from_environment(urlopen, caplog):
     )
 
 
+def test_offline_only_without_schema_skips_client_initialization(urlopen):
+    with patch("wildedge.defaults._client_from_env") as create_client:
+        assert wildedge.get_config(offline_only=True) == {}
+        create_client.assert_not_called()
+    urlopen.assert_not_called()
+
+
+def test_offline_only_ignores_overrides_and_preserves_current_settings(urlopen):
+    client = wildedge.init(dsn=DSN)
+    client.set_config_schema(SCHEMA)
+    assert wildedge.get_config(offline_only=True) == DEFAULTS
+    urlopen.assert_not_called()
+
+    urlopen.return_value = response({"detection": {"max_results": 5}})
+    current = wildedge.get_config(strict=True)
+    assert current["detection"]["max_results"] == 5
+
+    defaults = wildedge.get_config(offline_only=True)
+    assert defaults == DEFAULTS
+    defaults["detection"].clear()
+    assert client.get_config(offline_only=True) == DEFAULTS
+    assert client.get_config(offline=True, offline_only=True, strict=True) == DEFAULTS
+    assert wildedge.get_config(offline=True) == current
+    urlopen.assert_called_once()
+
+
 def test_refresh_replaces_overrides_and_invalidates_bad_settings(urlopen):
     client = wildedge.init(dsn=DSN)
     wildedge.set_config_schema(SCHEMA)

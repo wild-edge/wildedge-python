@@ -252,6 +252,7 @@ import wildedge
 wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
 settings = wildedge.get_config()
 local_copy = wildedge.get_config(offline=True)
+defaults = wildedge.get_config(offline_only=True)
 ```
 
 The SDK merges overrides into bundled defaults and validates the result.

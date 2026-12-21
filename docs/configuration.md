@@ -42,7 +42,7 @@ wildedge.set_config_schema({
     "additionalProperties": False,
 })
 
-defaults = wildedge.get_config(offline=True)
+defaults = wildedge.get_config(offline_only=True)
 settings = wildedge.get_config()
 limit = settings["detection"]["max_results"]
 ```
@@ -57,10 +57,18 @@ confidence threshold at `0.8`. A limit of `50` invalidates the entire override.
 If the fetch, parsing or validation fails, the SDK restores and returns the
 bundled defaults. Without a DSN, it returns the defaults locally.
 
-`get_config(offline=True)` skips the request and returns a copy of the
-client's current settings. These start at the defaults and live in memory
-only. Installing a schema resets them. Both functions are also available
-on individual `WildEdge` clients.
+Both local modes skip the network and return independent copies. If a
+successful fetch raises the camera limit to `5`, the two calls differ.
+
+| Call | Settings returned | Camera limit |
+|---|---|---|
+| `get_config(offline_only=True)` | Bundled schema defaults | `3` |
+| `get_config(offline=True)` | Current in-memory settings | `5` |
+
+Reading the defaults leaves the current settings unchanged. If both flags
+are set, `offline_only=True` takes precedence. Before you register a schema,
+the defaults are `{}`. Installing a schema resets the current settings to
+its defaults. Both calls also work on individual `WildEdge` clients.
 
 To confirm that a fresh response passed validation, use `strict=True`.
 Fetch and validation failures raise `wildedge.ConfigError`. A validation

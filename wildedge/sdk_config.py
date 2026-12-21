@@ -204,8 +204,8 @@ class SDKConfig:
         _validate(self.schema, self.defaults)
         self.current = _copy_settings(self.defaults)
 
-    def local(self) -> dict[str, Any]:
-        return _copy_settings(self.current)
+    def local(self, *, defaults_only: bool = False) -> dict[str, Any]:
+        return _copy_settings(self.defaults if defaults_only else self.current)
 
     def refresh(self, host: str, project_key: str, *, strict: bool) -> dict[str, Any]:
         try:

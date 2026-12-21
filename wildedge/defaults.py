@@ -62,9 +62,15 @@ def set_config_schema(json_schema: dict[str, Any] | str) -> None:
     get_client().set_config_schema(json_schema)
 
 
-def get_config(offline: bool = False, *, strict: bool = False) -> dict[str, Any]:
-    """Fetch validated settings or read the default client's local copy."""
-    return get_client().get_config(offline=offline, strict=strict)
+def get_config(
+    offline: bool = False, *, offline_only: bool = False, strict: bool = False
+) -> dict[str, Any]:
+    """Fetch settings, read current settings (offline), or read defaults (offline_only)."""
+    client = peek_default_client() if offline_only else get_client()
+    if client is None:
+        # No schema has been registered. Avoid starting the telemetry client.
+        return {}
+    return client.get_config(offline=offline, offline_only=offline_only, strict=strict)
 
 
 def _client_from_env() -> WildEdge:
