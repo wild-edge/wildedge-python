@@ -14,6 +14,84 @@ Full reference for all `WildEdge` client parameters. For runtime behavior
 | `enable_offline_persistence` | `true` | - | Persist unsent events to disk and replay on restart |
 | `sampling_interval_s` | `30.0` | `WILDEDGE_SAMPLING_INTERVAL_S` | Seconds between background hardware snapshots. Set to `0` or `None` to disable |
 
+## SDK Configs
+
+Set `WILDEDGE_DSN` or call `wildedge.init(dsn=...)` first. Use a project DSN
+ending in a project key UUID. The SDK fetches `/api/sdk-configs/<uuid>` on
+the DSN host with a five-second timeout and omits the ingestion secret.
+Anyone with the URL can read the settings. Keep secrets out of published values.
+
+Pass the dashboard's downloaded JSON Schema as a dictionary or JSON string.
+For example, the following schema supplies two defaults for a camera app.
+
+```python
+import wildedge
+
+wildedge.set_config_schema({
+    "type": "object",
+    "properties": {
+        "detection": {
+            "type": "object",
+            "properties": {
+                "max_results": {"type": "integer", "minimum": 1, "maximum": 10},
+                "min_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            },
+            "default": {"max_results": 3, "min_confidence": 0.8},
+        },
+    },
+    "additionalProperties": False,
+})
+
+defaults = wildedge.get_config(offline=True)
+settings = wildedge.get_config()
+limit = settings["detection"]["max_results"]
+```
+
+Each `get_config()` fetches the JSON response and merges its `config` object
+into a fresh copy of the defaults. Objects merge recursively. Arrays and
+scalars replace the corresponding default. A remote limit of `5` keeps the
+confidence threshold at `0.8`. A limit of `50` invalidates the entire override.
+If the fetch, parsing or validation fails, the SDK restores and returns the
+bundled defaults. Without a DSN, it returns the defaults locally.
+
+`get_config(offline=True)` skips the request and returns a copy of the
+client's current settings. These start at the defaults and live in memory
+only. Installing a schema resets them. Both functions are also available
+on individual `WildEdge` clients.
+
+To confirm that a fresh response passed validation, use `strict=True`.
+Fetch and validation failures raise `wildedge.ConfigError`. A validation
+error includes the failing path, such as `$.detection.max_results`.
+
+```python
+try:
+    settings = wildedge.get_config(strict=True)
+except wildedge.ConfigError as error:
+    print(error)
+    settings = wildedge.get_config(offline=True)
+```
+
+### Supported schema rules
+
+The SDK uses the standard library to check the dashboard's portable subset
+of JSON Schema Draft 2020-12. The initial schema is `{}`, which accepts any
+config object. Use `set_config_schema({})` to restore this behavior.
+
+| Type | Supported constraints |
+|---|---|
+| Object | `properties`, `required`, boolean `additionalProperties` |
+| Array | `items` |
+| Number and integer | `minimum`, `maximum` |
+| String | `enum`, `minLength`, `maxLength` |
+| Boolean and null | Type check |
+
+Use one type per field and up to 16 levels of nesting. Put `default` on
+top-level fields, including a complete default object for each group.
+Defaults must satisfy all required fields. Unsupported keywords and invalid
+defaults raise `wildedge.ConfigError` when you install the schema, leaving
+the previous settings intact. The SDK checks every response even when
+its `updated_at` matches the schema's `x-wildedge.updated_at`.
+
 ## Advanced
 
 | Parameter | Default | Env var | Description |

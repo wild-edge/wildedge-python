@@ -50,6 +50,7 @@ from wildedge.paths import (
 from wildedge.platforms import detect_device, start_sampler, stop_sampler
 from wildedge.platforms.device_info import DeviceInfo
 from wildedge.queue import EventQueue, QueuePolicy
+from wildedge.sdk_config import ConfigError, SDKConfig
 from wildedge.settings import read_client_env, resolve_app_identity
 from wildedge.timing import Timer, elapsed_ms
 from wildedge.tracing import (
@@ -286,6 +287,7 @@ class WildEdge:
         dsn = env.dsn
         debug = env.debug
         self.noop = False
+        self._sdk_config = SDKConfig({})
         # (secret, host, project_key), so init(dsn=...) can tell when a
         # requested destination matches this client. None for a no-op client.
         self.destination: tuple[str, str, str] | None = None
@@ -465,6 +467,28 @@ class WildEdge:
         self.hub_trackers = {}
         self.attachment_manager = None
         self.attachment_uploader = None
+
+    def set_config_schema(self, json_schema: dict[str, Any] | str) -> None:
+        """Validate and install a bundled SDK schema, resetting local settings."""
+        self._sdk_config = SDKConfig(json_schema)
+
+    def get_config(
+        self, offline: bool = False, *, strict: bool = False
+    ) -> dict[str, Any]:
+        """Fetch and validate settings, or read the local copy when offline.
+
+        A failed refresh returns bundled defaults unless strict=True, in which
+        case it raises ConfigError. No telemetry credentials are sent.
+        """
+        config = self._sdk_config
+        if offline:
+            return config.local()
+        if self.closed or self.destination is None:
+            if strict:
+                raise ConfigError("SDK Configs require an active client with a DSN")
+            return config.local()
+        _, host, project_key = self.destination
+        return config.refresh(host, project_key, strict=strict)
 
     def publish(self, event_dict: dict) -> None:
         if self.closed or self.noop:

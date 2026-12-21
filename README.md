@@ -239,6 +239,26 @@ For unsupported frameworks, see [Manual tracking](https://github.com/wild-edge/w
 
 For advanced options (batching, queue tuning, dead-letter storage, attachments), see [Configuration](https://github.com/wild-edge/wildedge-python/blob/main/docs/configuration.md).
 
+### SDK Configs
+
+With `WILDEDGE_DSN` set, load the JSON Schema downloaded from the dashboard
+and fetch the project's published settings.
+
+```python
+from pathlib import Path
+
+import wildedge
+
+wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
+settings = wildedge.get_config()
+local_copy = wildedge.get_config(offline=True)
+```
+
+The SDK merges overrides into bundled defaults and validates the result.
+Use `get_config(strict=True)` to raise `wildedge.ConfigError` on a failed fetch
+or validation. See [SDK Configs](docs/configuration.md#sdk-configs) for the
+supported schema rules and fallback behavior.
+
 ## Security & Privacy
 
 Automatic integrations send inference metrics, model metadata, and device/hardware

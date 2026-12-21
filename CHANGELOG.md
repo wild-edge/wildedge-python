@@ -5,6 +5,13 @@ under Unreleased and move into a version section at release time.
 
 ## Unreleased
 
+### Added
+
+- `wildedge.set_config_schema()` and `wildedge.get_config()` fetch SDK Configs
+  using the project DSN, merge overrides with bundled defaults and validate
+  settings without new dependencies. Use `offline=True` to read local settings
+  or `strict=True` to raise `wildedge.ConfigError` on refresh failure.
+
 ### Changed
 
 - Apple silicon Macs list the Neural Engine as `npu` in the device's
