@@ -50,7 +50,7 @@ same fallback applies if the response fails validation.
 Choose defaults that work on first launch. The SDK never caches remote
 settings, and the next call to `get_config()` tries to fetch them again.
 
-- Use `get_config(offline_only=True)` to skip the request and read the defaults.
+- Use `get_config(defaults_only=True)` to skip the request and read the defaults.
 - Use `get_config(strict=True)` to handle failures yourself. It raises
   `wildedge.ConfigError` if fetching or validation fails. Validation errors
   identify the field, for example `$.detection.max_results`.

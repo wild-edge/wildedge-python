@@ -95,9 +95,9 @@ def test_partial_response_fills_missing_fields_without_sending_secret(
 def test_defaults_are_independent_of_caller_and_previous_responses(urlopen, schema):
     client = wildedge.init(dsn=DSN)
     client.set_config_schema(schema)
-    original = client.get_config(offline_only=True)
+    original = client.get_config(defaults_only=True)
     schema["properties"]["benchmark_params"]["default"].clear()
-    wildedge.get_config(offline_only=True)["benchmark_params"].clear()
+    wildedge.get_config(defaults_only=True)["benchmark_params"].clear()
     urlopen.assert_not_called()
     urlopen.side_effect = [
         response({"benchmark_params": {"delay_seconds": 0.0}}),
@@ -109,7 +109,7 @@ def test_defaults_are_independent_of_caller_and_previous_responses(urlopen, sche
     assert delay == 0
     client.get_config(strict=True)["benchmark_params"]["steps"].clear()
     assert wildedge.get_config() == original
-    assert client.get_config(offline_only=True, strict=True) == original
+    assert client.get_config(defaults_only=True, strict=True) == original
     assert urlopen.call_count == 3
 
 
@@ -130,7 +130,7 @@ def test_same_response_can_pass_one_local_schema_and_fail_another(urlopen, schem
         match=r"^\$\.benchmark_params\.delay_seconds: expected string$",
     ):
         older.get_config(strict=True)
-    assert older.get_config(offline_only=True) == {
+    assert older.get_config(defaults_only=True) == {
         "benchmark_params": params["default"]
     }
 
@@ -158,7 +158,7 @@ def test_bad_update_rejects_all_overrides_and_next_fetch_recovers(
     message = re.escape(f"$.benchmark_params{error}")
     with pytest.raises(wildedge.ConfigError, match=f"^{message}$"):
         wildedge.get_config(strict=True)
-    defaults = wildedge.get_config(offline_only=True)
+    defaults = wildedge.get_config(defaults_only=True)
     assert wildedge.get_config() == defaults
     assert defaults["benchmark_params"]["enabled"] is True
     assert wildedge.get_config(strict=True)["benchmark_params"]["enabled"] is False
@@ -192,7 +192,8 @@ def test_invalid_defaults_leave_previous_schema_installed(urlopen, schema):
     ):
         wildedge.set_config_schema(schema)
     assert (
-        wildedge.get_config(offline_only=True)["benchmark_params"]["delay_seconds"] == 2
+        wildedge.get_config(defaults_only=True)["benchmark_params"]["delay_seconds"]
+        == 2
     )
     urlopen.assert_not_called()
 
@@ -270,10 +271,10 @@ def test_fetch_errors_even_with_empty_schema(urlopen, bad):
 def test_unusable_dsn_skips_network(urlopen, monkeypatch, schema, dsn):
     monkeypatch.setenv("WILDEDGE_DSN", dsn)
     with patch("wildedge.defaults._client_from_env") as create:
-        assert wildedge.get_config(offline_only=True) == {}
+        assert wildedge.get_config(defaults_only=True) == {}
         create.assert_not_called()
     wildedge.set_config_schema(schema)
-    assert wildedge.get_config() == wildedge.get_config(offline_only=True)
+    assert wildedge.get_config() == wildedge.get_config(defaults_only=True)
     with pytest.raises(wildedge.ConfigError):
         wildedge.get_config(strict=True)
     urlopen.assert_not_called()

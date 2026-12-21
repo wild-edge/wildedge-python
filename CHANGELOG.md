@@ -9,7 +9,7 @@ under Unreleased and move into a version section at release time.
 
 - `wildedge.get_config()` fetches project settings, fills missing fields
   from defaults and validates the result against the schema registered with
-  `wildedge.set_config_schema()`. Use `offline_only=True` to skip fetching or
+  `wildedge.set_config_schema()`. Use `defaults_only=True` to skip fetching or
   `strict=True` to raise `ConfigError` on failure. The SDK ships `py.typed`
   and offers `wildedge config-hints` for schema-specific key completions.
 

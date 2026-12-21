@@ -474,15 +474,15 @@ class WildEdge:
         self._sdk_config = SDKConfig(json_schema)
 
     def get_config(
-        self, offline_only: bool = False, *, strict: bool = False
+        self, defaults_only: bool = False, *, strict: bool = False
     ) -> dict[str, Any]:
         """Fetch validated settings, filling missing fields from bundled defaults.
 
-        offline_only skips the request. strict raises ConfigError on a failed
+        defaults_only skips the request. strict raises ConfigError on a failed
         fetch or validation instead of returning the defaults.
         """
         config = self._sdk_config
-        if not offline_only and self.destination and not self.closed:
+        if not defaults_only and self.destination and not self.closed:
             _, host, project_key = self.destination
             try:
                 return config.fetch(host, project_key)
@@ -490,7 +490,7 @@ class WildEdge:
                 if strict:
                     raise
                 logger.warning("wildedge: %s, using bundled defaults", exc)
-        elif strict and not offline_only:
+        elif strict and not defaults_only:
             raise ConfigError("SDK Configs require an active client with a DSN")
         return deepcopy(config.defaults)
 
