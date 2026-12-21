@@ -7,9 +7,9 @@ under Unreleased and move into a version section at release time.
 
 ### Added
 
-- `wildedge.set_config_schema()` and `wildedge.get_config()` fetch SDK Configs
-  using the project DSN, merge overrides with bundled defaults and validate
-  settings without new dependencies. Use `offline_only=True` for bundled
+- `wildedge.set_config_schema()` and `wildedge.get_config()` let apps fetch
+  and validate published SDK settings using the project DSN. Apps decide
+  how to combine settings with defaults. Use `offline_only=True` for bundled
   defaults or `strict=True` to raise `wildedge.ConfigError` on refresh failure.
 - The SDK ships a `py.typed` marker so type checkers can use its inline
   annotations, including the `dict[str, Any]` return type of `get_config()`.

@@ -23,11 +23,9 @@ SCHEMA = {
                 "max_results": {"type": "integer", "minimum": 1, "maximum": 10},
                 "min_confidence": {"type": "number", "minimum": 0, "maximum": 1},
             },
-            "required": ["max_results", "min_confidence"],
             "default": DEFAULTS["detection"],
         }
     },
-    "required": ["detection"],
     "additionalProperties": False,
     "x-wildedge": {"updated_at": "2026-10-01T10:00:00Z"},
 }
@@ -60,7 +58,7 @@ def test_module_api_from_environment(urlopen, caplog):
     with caplog.at_level("DEBUG", logger="wildedge"):
         settings = wildedge.get_config()
     assert "revisions differ" in caplog.text
-    assert settings == {"detection": {"max_results": 5, "min_confidence": 0.8}}
+    assert settings == {"detection": {"max_results": 5}}
     settings["detection"]["max_results"] = 100
     assert wildedge.get_config(offline_only=True) == DEFAULTS
     urlopen.assert_called_once_with(
@@ -94,23 +92,48 @@ def test_offline_only_always_returns_fresh_defaults_after_a_fetch(urlopen):
     urlopen.assert_called_once()
 
 
-def test_refresh_replaces_overrides_and_invalidates_bad_settings(urlopen):
+def test_each_fetch_returns_only_published_fields(urlopen):
     client = wildedge.init(dsn=DSN)
     wildedge.set_config_schema(SCHEMA)
     urlopen.side_effect = [
         response({"detection": {"max_results": 5}}),
         response({"detection": {"min_confidence": 0.9}}),
-        response({"detection": {"max_results": 50, "min_confidence": 1}}),
-        response({"detection": {"max_results": 1}}),
+        response({"detection": {}}),
+        response({}),
     ]
-    assert client.get_config()["detection"]["max_results"] == 5
+    assert client.get_config() == {"detection": {"max_results": 5}}
     assert wildedge.get_config(offline_only=False) == {
-        "detection": {"max_results": 3, "min_confidence": 0.9}
+        "detection": {"min_confidence": 0.9}
     }
-    assert client.get_config() == DEFAULTS
+    assert client.get_config() == {"detection": {}}
+    assert client.get_config(strict=True) == {}
     assert client.get_config(offline_only=True) == DEFAULTS
-    assert client.get_config(strict=True)["detection"]["max_results"] == 1
     assert urlopen.call_count == 4
+
+
+@pytest.mark.parametrize(
+    ("published", "missing"),
+    [
+        ({}, "$.detection"),
+        ({"detection": {"max_results": 5}}, "$.detection.min_confidence"),
+    ],
+)
+def test_local_defaults_cannot_mask_missing_required_fields(
+    urlopen, published, missing
+):
+    schema = json.loads(json.dumps(SCHEMA))
+    schema["required"] = ["detection"]
+    schema["properties"]["detection"]["required"] = ["min_confidence"]
+    wildedge.set_config_schema(schema)
+    urlopen.side_effect = [response(published), response(published)]
+
+    with pytest.raises(
+        wildedge.ConfigError, match=rf"^{re.escape(missing)}: required field missing$"
+    ):
+        wildedge.get_config(strict=True)
+
+    assert wildedge.get_config() == DEFAULTS
+    assert wildedge.get_config(offline_only=True) == DEFAULTS
 
 
 def test_empty_schema_and_client_isolation(urlopen):
@@ -214,7 +237,7 @@ def test_same_remote_config_can_pass_one_local_schema_and_fail_another(
     published = {"benchmark_params": {"benchmark_enabled": True, "delay_seconds": 2}}
     urlopen.side_effect = [response(published), response(published)]
     accepted = current_app.get_config(strict=True)
-    assert accepted["benchmark_params"]["benchmark_enabled"] is True
+    assert accepted == published
 
     with pytest.raises(
         wildedge.ConfigError,
@@ -283,7 +306,7 @@ def test_incompatible_revision_restores_all_local_defaults(
     assert wildedge.get_config(offline_only=True) == expected
     assert wildedge.get_config() == expected
     assert wildedge.get_config(strict=True) == {
-        "benchmark_params": {**defaults, "benchmark_enabled": True}
+        "benchmark_params": {"benchmark_enabled": True}
     }
 
 

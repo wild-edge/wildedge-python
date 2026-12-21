@@ -254,7 +254,8 @@ settings = wildedge.get_config()
 defaults = wildedge.get_config(offline_only=True)
 ```
 
-The SDK merges overrides into bundled defaults and validates the result.
+The SDK validates the published dictionary and returns only its fields.
+Your app decides how to combine them with defaults.
 Use `get_config(strict=True)` to raise `wildedge.ConfigError` on a failed fetch
 or validation. For optional [dictionary key hints](docs/configuration.md#dictionary-key-hints),
 run `wildedge config-hints schema.json > config_hints.py`. See

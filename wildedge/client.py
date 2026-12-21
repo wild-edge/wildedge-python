@@ -477,8 +477,8 @@ class WildEdge:
     ) -> dict[str, Any]:
         """Fetch and validate settings or return the bundled defaults.
 
-        offline_only=True always skips the network and returns a fresh copy
-        of the defaults, even after a successful fetch.
+        A successful fetch returns only published fields. Use offline_only=True
+        to read a fresh copy of the defaults without a network request.
         A failed refresh returns bundled defaults unless strict=True, in which
         case it raises ConfigError. No telemetry credentials are sent.
         """

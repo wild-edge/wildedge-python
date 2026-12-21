@@ -21,6 +21,7 @@ def test_cli_hints_preserve_plain_get_config(tmp_path, capsys, monkeypatch):
                     "steps": {"type": "array", "items": {"type": "string"}},
                     "mode": {"type": "string", "enum": ["fast", "slow"]},
                 },
+                "required": ["enabled"],
                 "default": {"enabled": False, "steps": ["test"], "extra": 3},
             }
         },
@@ -30,9 +31,9 @@ def test_cli_hints_preserve_plain_get_config(tmp_path, capsys, monkeypatch):
     assert cli.main(["config-hints", str(source)]) == 0
     code = capsys.readouterr().out
     assert "'enabled': bool" in code
-    assert "'steps': list[str]" in code
+    assert "'steps': t.NotRequired[list[str]]" in code
     assert "'mode': t.NotRequired[t.Literal['fast', 'slow']]" in code
-    assert "'extra': t.Any" in code
+    assert "'extra': t.NotRequired[t.Any]" in code
 
     module = tmp_path / "config_hints.py"
     module.write_text(code, encoding="utf-8")

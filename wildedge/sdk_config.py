@@ -135,18 +135,6 @@ def _validate(field: dict, value: Any, path: str = "$") -> Any:
     return value
 
 
-def _merge(defaults: dict, overrides: dict) -> dict:
-    merged = defaults.copy()
-    for key, value in overrides.items():
-        base = defaults.get(key)
-        merged[key] = (
-            _merge(base, value)
-            if isinstance(base, dict) and isinstance(value, dict)
-            else value
-        )
-    return merged
-
-
 def _finite_float(token: str) -> float:
     value = float(token)
     if not math.isfinite(value):
@@ -224,8 +212,7 @@ class SDKConfig:
                 and revision != payload["updated_at"]
             ):
                 logger.debug("wildedge: remote and bundled SDK config revisions differ")
-            merged = _validate(self.schema, _merge(self.defaults, payload["config"]))
-            result = _copy_settings(merged)
+            result = _validate(self.schema, payload["config"])
         except ConfigError as exc:
             if strict:
                 raise

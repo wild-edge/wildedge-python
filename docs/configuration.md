@@ -44,18 +44,26 @@ wildedge.set_config_schema({
 
 defaults = wildedge.get_config(offline_only=True)
 settings = wildedge.get_config()
-limit = settings["detection"]["max_results"]
+
+# This app applies published camera fields over its own defaults.
+detection = defaults["detection"] | settings.get("detection", {})
+limit = detection["max_results"]
 ```
 
 Both `wildedge.get_config()` and `client.get_config()` return `dict[str, Any]`.
 Keys are strings and values depend on the project's schema.
 
-Each online call fetches the JSON response and merges its `config` object
-into a fresh copy of the defaults. Objects merge recursively. Arrays and
-scalars replace the corresponding default. A remote limit of `5` keeps the
-confidence threshold at `0.8`. A limit of `50` invalidates the entire override.
-If the fetch, parsing or validation fails, the SDK returns the
-bundled defaults. Without a DSN, it returns the defaults locally.
+Each online call validates the response's `config` object as received.
+If the server publishes only `{"detection": {"max_results": 5}}`, that is
+the entire result. An empty published object returns `{}` when the schema
+allows it. The example above uses Python's dictionary union operator to
+keep the local confidence threshold of `0.8`. Your app can choose its own
+policy for missing fields.
+
+If a required field is missing or the server sends an invalid value such
+as a limit of `50`, the SDK rejects the whole response. By default, a
+failed fetch or validation returns the bundled defaults. Without a DSN,
+the SDK returns the defaults locally.
 
 `get_config(offline_only=True)` skips the network and returns a fresh copy
 of the bundled defaults. The camera limit is always `3` in this mode, even
@@ -63,8 +71,8 @@ after a successful fetch returned `5`. Before you register a schema, the
 defaults are `{}`. Keep the dictionary returned by `get_config()` if you
 want to reuse fetched settings without another request.
 
-To confirm that a fresh response passed validation, use `strict=True`.
-Fetch and validation failures raise `wildedge.ConfigError`. A validation error includes the
+Use `strict=True` to handle failures in your app. Fetch and validation
+failures raise `wildedge.ConfigError`. A validation error includes the
 failing path, such as `$.detection.max_results`.
 
 ```python
@@ -92,7 +100,8 @@ from config_hints import get_config
 
 wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
 settings = get_config()
-limit = settings["detection"]["max_results"]  # int
+if "detection" in settings and "max_results" in settings["detection"]:
+    limit = settings["detection"]["max_results"]  # int
 ```
 
 The generated module exposes dictionary keys and value types to editors
@@ -101,8 +110,8 @@ through `TypedDict` under `TYPE_CHECKING`. At runtime it imports the original
 the module when you change the bundled schema. Remote updates alone never
 change the hints.
 
-Keys supplied by defaults or listed in `required` are present after a valid
-merge. Other keys are optional. When targeting Python 3.10, type checkers
+Only keys listed in `required` are guaranteed within their object. Keys
+with defaults can still be absent online. When targeting Python 3.10, type checkers
 treat all keys in a group with mixed optional and required keys as optional.
 Keys that appear only in defaults have type `Any`. Declare their types in
 `properties` to validate remote changes.
@@ -110,8 +119,8 @@ Keys that appear only in defaults have type `Any`. Declare their types in
 ### Keeping remote changes compatible
 
 The public endpoint returns values. The app validates them against its own
-bundled schema. A newer revision can still be compatible. Removed overrides
-revert to defaults, and a single incompatible value rejects the entire update.
+bundled schema. A newer revision can still be compatible. Removed optional
+fields disappear from the result. A single incompatible value rejects the entire update.
 For example, if the dashboard changes a limit from an integer to a string,
 older clients keep their local defaults when they receive that string.
 
