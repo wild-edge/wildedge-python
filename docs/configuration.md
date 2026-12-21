@@ -26,11 +26,7 @@ from pathlib import Path
 import wildedge
 
 wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
-try:
-    settings = wildedge.get_config(strict=True)
-except wildedge.ConfigError as error:
-    print(error)
-    settings = wildedge.get_config(offline_only=True)
+settings = wildedge.get_config()
 ```
 
 Each online call fetches `/api/sdk-configs/<project-key-uuid>` on the DSN
@@ -44,11 +40,20 @@ the entire dictionary. For example, if the default for `detection` is
 follow the same rule. Arrays replace whole arrays. Explicit values such
 as `false`, `0`, and `null` must satisfy the schema.
 
-- `get_config()` returns all bundled defaults if fetching or validation fails.
-- `get_config(strict=True)` raises `wildedge.ConfigError` on failure. Validation
-  errors identify the field, for example `$.detection.max_results`.
-- `get_config(offline_only=True)` always returns a fresh copy of the bundled
-  defaults without a network request. The SDK never caches remote settings.
+### Offline fallback
+
+If SDK Configs is disabled on your WildEdge instance, the instance is
+unavailable, or the device has no internet access, `get_config()` automatically
+returns the full set of defaults from the JSON Schema you registered. The
+same fallback applies if the response fails validation.
+
+Choose defaults that work on first launch. The SDK never caches remote
+settings, and the next call to `get_config()` tries to fetch them again.
+
+- Use `get_config(offline_only=True)` to skip the request and read the defaults.
+- Use `get_config(strict=True)` to handle failures yourself. It raises
+  `wildedge.ConfigError` if fetching or validation fails. Validation errors
+  identify the field, for example `$.detection.max_results`.
 
 ### Schema and editor hints
 

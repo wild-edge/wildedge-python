@@ -251,7 +251,12 @@ wildedge.set_config_schema(json_schema)
 settings = wildedge.get_config()
 ```
 
-See [SDK Configs](docs/configuration.md#sdk-configs) for offline defaults,
+If SDK Configs is disabled on your WildEdge instance, the instance is
+unavailable, or the device has no internet access, `get_config()`
+automatically returns the defaults from your bundled JSON Schema.
+This works even on the first launch.
+
+See [SDK Configs](docs/configuration.md#sdk-configs) for offline mode,
 error handling and optional dictionary key hints.
 
 ## Security & Privacy
