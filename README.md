@@ -239,6 +239,37 @@ For unsupported frameworks, see [Manual tracking](https://github.com/wild-edge/w
 
 For advanced options (batching, queue tuning, dead-letter storage, attachments), see [Configuration](https://github.com/wild-edge/wildedge-python/blob/main/docs/configuration.md).
 
+### SDK Configs
+
+Use SDK Configs for non-sensitive app settings and simple feature flags,
+such as `{"show_tutorial": true}`.
+
+> [!WARNING]
+> **Treat every published setting as public.** Anyone with the config URL
+> can read the JSON. SDK Configs provide no secure way to share secrets.
+> Never include credentials, cryptographic keys, tokens, or personal data.
+> Do not rely on SDK Configs for DRM, access control, or other security measures.
+
+With `WILDEDGE_DSN` set, register the bundled schema and fetch the full
+published config. WildEdge applies remote overrides to the defaults in the
+published schema. These values take precedence over defaults shipped with
+your app.
+
+```python
+import wildedge
+
+wildedge.set_config_schema(json_schema)
+settings = wildedge.get_config()
+```
+
+If SDK Configs is disabled on your WildEdge instance, the instance is
+unavailable, or the device has no internet access, `get_config()`
+automatically returns the defaults from your bundled JSON Schema.
+This works even on the first launch.
+
+See [SDK Configs](docs/configuration.md#sdk-configs) for offline mode,
+error handling and optional dictionary key hints.
+
 ## Security & Privacy
 
 Automatic integrations send inference metrics, model metadata, and device/hardware

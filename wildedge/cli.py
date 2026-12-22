@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 from wildedge import constants
 from wildedge.batch import build_batch
 from wildedge.client import parse_dsn
+from wildedge.config_hints import generate_config_hints
 from wildedge.events.span import SpanEvent
 from wildedge.hubs.registry import HUBS_BY_NAME, supported_hubs
 from wildedge.integrations.registry import (
@@ -28,6 +29,7 @@ from wildedge.integrations.registry import (
 )
 from wildedge.paths import default_dead_letter_dir, default_pending_queue_dir
 from wildedge.platforms import detect_device, get_device_id_path
+from wildedge.sdk_config import ConfigError
 from wildedge.settings import read_client_env, resolve_app_identity
 from wildedge.transmitter import TransmitError, Transmitter
 
@@ -224,6 +226,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         help="Disable dead-letter persistence checks.",
     )
+    hints = sub.add_parser(
+        "config-hints", help="Print Python dictionary hints for a bundled SDK schema."
+    )
+    hints.add_argument("schema", type=Path, help="Local JSON Schema file.")
     return parser
 
 
@@ -659,6 +665,15 @@ def main(argv: list[str] | None = None) -> int:
         return run_command(parsed)
     if parsed.command == "doctor":
         return doctor(parsed)
+    if parsed.command == "config-hints":
+        try:
+            print(
+                generate_config_hints(parsed.schema.read_text(encoding="utf-8")), end=""
+            )
+        except (OSError, UnicodeError, ConfigError) as exc:
+            print(f"Cannot generate config hints: {exc}", file=sys.stderr)
+            return 1
+        return 0
     return 2
 
 

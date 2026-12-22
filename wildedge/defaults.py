@@ -57,6 +57,20 @@ def get_client() -> WildEdge:
         return _default_client
 
 
+def set_config_schema(json_schema: dict[str, Any] | str) -> None:
+    """Install a bundled SDK config schema on the default client."""
+    get_client().set_config_schema(json_schema)
+
+
+def get_config(defaults_only: bool = False, *, strict: bool = False) -> dict[str, Any]:
+    """Fetch validated settings or use defaults_only=True for bundled defaults."""
+    client = peek_default_client() if defaults_only else get_client()
+    if client is None:
+        # No schema has been registered. Avoid starting the telemetry client.
+        return {}
+    return client.get_config(defaults_only=defaults_only, strict=strict)
+
+
 def _client_from_env() -> WildEdge:
     client = WildEdge()
     raw_integrations = os.environ.get(constants.ENV_INTEGRATIONS)

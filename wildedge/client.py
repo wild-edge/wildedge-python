@@ -5,6 +5,7 @@ import time
 import uuid
 import weakref
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, ClassVar
 from urllib.parse import urlparse
@@ -50,6 +51,7 @@ from wildedge.paths import (
 from wildedge.platforms import detect_device, start_sampler, stop_sampler
 from wildedge.platforms.device_info import DeviceInfo
 from wildedge.queue import EventQueue, QueuePolicy
+from wildedge.sdk_config import ConfigError, SDKConfig
 from wildedge.settings import read_client_env, resolve_app_identity
 from wildedge.timing import Timer, elapsed_ms
 from wildedge.tracing import (
@@ -286,6 +288,7 @@ class WildEdge:
         dsn = env.dsn
         debug = env.debug
         self.noop = False
+        self._sdk_config = SDKConfig({})
         # (secret, host, project_key), so init(dsn=...) can tell when a
         # requested destination matches this client. None for a no-op client.
         self.destination: tuple[str, str, str] | None = None
@@ -465,6 +468,31 @@ class WildEdge:
         self.hub_trackers = {}
         self.attachment_manager = None
         self.attachment_uploader = None
+
+    def set_config_schema(self, json_schema: dict[str, Any] | str) -> None:
+        """Validate and install a bundled SDK schema and its defaults."""
+        self._sdk_config = SDKConfig(json_schema)
+
+    def get_config(
+        self, defaults_only: bool = False, *, strict: bool = False
+    ) -> dict[str, Any]:
+        """Fetch validated settings, filling missing fields from bundled defaults.
+
+        defaults_only skips the request. strict raises ConfigError on a failed
+        fetch or validation instead of returning the defaults.
+        """
+        config = self._sdk_config
+        if not defaults_only and self.destination and not self.closed:
+            _, host, project_key = self.destination
+            try:
+                return config.fetch(host, project_key)
+            except ConfigError as exc:
+                if strict:
+                    raise
+                logger.warning("wildedge: %s, using bundled defaults", exc)
+        elif strict and not defaults_only:
+            raise ConfigError("SDK Configs require an active client with a DSN")
+        return deepcopy(config.defaults)
 
     def publish(self, event_dict: dict) -> None:
         if self.closed or self.noop:
