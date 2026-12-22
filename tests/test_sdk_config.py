@@ -67,6 +67,34 @@ def schema():
     }
 
 
+@pytest.mark.parametrize(
+    ("bundled_revision", "size"), [(REVISION, "tiny"), ("older", "small")]
+)
+def test_full_config_wins_online_and_preserves_offline_defaults(
+    urlopen, schema, bundled_revision: str, size: str
+) -> None:
+    schema["x-wildedge"]["updated_at"] = bundled_revision
+    defaults = schema["properties"]["benchmark_params"]["default"]
+    defaults["model"]["size"] = size
+    client = wildedge.WildEdge(dsn=DSN)
+    client.set_config_schema(schema)
+
+    published = {
+        "benchmark_params": {
+            "enabled": False,
+            "delay_seconds": 0,
+            "steps": [],
+            "model": {"size": "large", "provider": "local"},
+        }
+    }
+    urlopen.side_effect = [response(published), OSError("offline")]
+
+    assert client.get_config(strict=True) == published
+    assert client.get_config() == {"benchmark_params": defaults}
+    assert client.get_config(defaults_only=True) == {"benchmark_params": defaults}
+    assert urlopen.call_count == 2
+
+
 def test_partial_response_fills_missing_fields_without_sending_secret(
     urlopen, schema, caplog
 ):

@@ -33,12 +33,23 @@ Each online call fetches `/api/sdk-configs/<project-key-uuid>` on the DSN
 host with a five-second timeout. The request omits the ingestion secret.
 Anyone with the URL can read the settings, so keep secrets out of them.
 
-The SDK fills missing keys from the bundled defaults before validating
-the entire dictionary. For example, if the default for `detection` is
-`{"max_results": 3, "min_confidence": 0.8}`, a published value of
-`{"detection": {"max_results": 5}}` changes only the limit. Nested objects
-follow the same rule. Arrays replace whole arrays. Explicit values such
-as `false`, `0`, and `null` must satisfy the schema.
+The server returns the full current config in `config`, alongside `updated_at`.
+It combines the published schema defaults with remote overrides. Objects
+merge recursively. An override replaces an entire array or scalar value.
+
+For example, the published default for `detection` is
+`{"max_results": 3, "min_confidence": 0.8}`. With only `max_results` overridden
+to `5`, `get_config()` returns the following settings after a successful fetch.
+
+```json
+{"detection": {"max_results": 5, "min_confidence": 0.8}}
+```
+
+Even an app bundled with a threshold of `0.6` gets `0.8` online if its schema
+accepts the response. The SDK fills only missing keys from bundled defaults
+before validating the result. Explicit values such as `false`, `0`, and `null`
+take precedence when valid. A different `updated_at` alone does not invalidate
+a response.
 
 ### Offline fallback
 

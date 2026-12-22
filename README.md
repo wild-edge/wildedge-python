@@ -250,8 +250,10 @@ such as `{"show_tutorial": true}`.
 > Never include credentials, cryptographic keys, tokens, or personal data.
 > Do not rely on SDK Configs for DRM, access control, or other security measures.
 
-With `WILDEDGE_DSN` set, register the dashboard schema and fetch validated
-settings. Missing fields inherit their bundled defaults.
+With `WILDEDGE_DSN` set, register the bundled schema and fetch the full
+published config. WildEdge applies remote overrides to the defaults in the
+published schema. These values take precedence over defaults shipped with
+your app.
 
 ```python
 import wildedge
