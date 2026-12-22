@@ -86,8 +86,8 @@ COVERED_BY = {
 
 # Integrations that need a specific runner; everything else runs on Linux.
 RUNNER = {
-    "mlx": "macos-14",
-    "mlx_whisper": "macos-14",
+    "mlx": "macos-latest",
+    "mlx_whisper": "macos-latest",
 }
 
 # Python versions run as non-blocking canaries, and only with current pins.
