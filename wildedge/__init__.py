@@ -7,7 +7,9 @@ from wildedge.decorators import track
 from wildedge.defaults import (
     flush,
     get_client,
+    get_config,
     register_model,
+    set_config_schema,
     set_default_client,
     span,
     trace,
@@ -34,6 +36,7 @@ from wildedge.platforms import capture_hardware
 from wildedge.platforms.device_info import DeviceInfo
 from wildedge.platforms.hardware import HardwareContext, ThermalContext
 from wildedge.queue import QueuePolicy
+from wildedge.sdk_config import ConfigError
 from wildedge.timing import Timer
 from wildedge.tracing import (
     SpanContext,
@@ -49,6 +52,7 @@ __all__ = [
     "Attachment",
     "AudioInputMeta",
     "ClassificationOutputMeta",
+    "ConfigError",
     "DetectionOutputMeta",
     "DeviceInfo",
     "EmbeddingOutputMeta",
@@ -73,11 +77,13 @@ __all__ = [
     "capture_hardware",
     "flush",
     "get_client",
+    "get_config",
     "get_span_context",
     "get_trace_context",
     "init",
     "llm_api",
     "register_model",
+    "set_config_schema",
     "set_default_client",
     "span",
     "span_context",
