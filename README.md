@@ -262,6 +262,10 @@ wildedge.set_config_schema(json_schema)
 settings, is_remote_config_valid = wildedge.get_config()
 ```
 
+**Upgrading from 0.4.0?** Version 0.4.1 removed strict mode from `get_config()`.
+Remove `strict=True` and check `is_remote_config_valid` instead of catching
+`ConfigError`.
+
 `is_remote_config_valid` is `True` when the SDK fetches and validates the
 remote settings. If the response is invalid, SDK Configs is disabled, or the
 device is offline, you get the bundled defaults and `False`. This works even

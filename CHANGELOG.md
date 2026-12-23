@@ -18,10 +18,12 @@ under Unreleased and move into a version section at release time.
   registration fails, reads return `({}, False)` without fetching until a
   valid schema is registered.
 
-### Deprecated
+### Removed
 
-- The `strict` keyword on `get_config()` is ignored and logs a warning once
-  per client. Check the returned `is_remote_config_valid` flag instead.
+- Removed strict mode from `get_config()`. Fetch and validation failures
+  no longer raise `ConfigError`, even with `strict=True`. The SDK still accepts
+  the deprecated `strict` keyword, ignores it and logs a warning once per client.
+  Remove the keyword and check `is_remote_config_valid` instead.
 
 ## 0.4.0 - 2026-12-22
 

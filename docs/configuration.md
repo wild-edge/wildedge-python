@@ -69,10 +69,17 @@ settings, and the next call to `get_config()` tries to fetch them again.
 Use `get_config(defaults_only=True)` to skip the request and receive
 `(bundled_defaults, False)`.
 
-When upgrading from 0.4.0, unpack both return values and replace any
-`except wildedge.ConfigError` around `get_config()` with a check of
-`is_remote_config_valid`. The `strict` keyword is deprecated. Passing either
-`True` or `False` logs a warning once per client and has no effect on the result.
+### Upgrading from 0.4.0
+
+Version 0.4.1 removed strict mode from `wildedge.get_config()` and
+`WildEdge.get_config()`. Fetch and validation failures no longer raise
+`wildedge.ConfigError`, even with `strict=True`.
+
+Remove the `strict` argument, unpack both return values and check
+`is_remote_config_valid` where you previously caught `wildedge.ConfigError`.
+For compatibility, the SDK still accepts the deprecated keyword. Passing
+either `True` or `False` logs a warning once per client and leaves the result
+unchanged.
 
 ### Schema and editor hints
 
