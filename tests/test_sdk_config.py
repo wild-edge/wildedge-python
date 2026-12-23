@@ -442,6 +442,37 @@ def test_invalid_environment_dsn_does_not_break_config_api(
     urlopen.assert_not_called()
 
 
+@pytest.mark.parametrize("explicit_init", [False, True])
+def test_schema_survives_default_client_initialization_failure(
+    urlopen, monkeypatch, explicit_init
+):
+    monkeypatch.setenv("WILDEDGE_DSN", "invalid")
+    wildedge.set_config_schema(
+        {"type": "object", "properties": {"limit": {"type": "integer", "default": 5}}}
+    )
+    defaults = wildedge.get_config(defaults_only=True)
+    assert defaults == {"limit": 5}
+    defaults.clear()
+    assert wildedge.get_config_with_status() == ({"limit": 5}, False)
+    urlopen.assert_not_called()
+
+    monkeypatch.setenv("WILDEDGE_DSN", DSN)
+    if explicit_init:
+        wildedge.init(dsn=DSN)
+    urlopen.side_effect = [response({"limit": "bad"}), response({"limit": 7})]
+    assert wildedge.get_config_with_status() == ({"limit": 5}, False)
+    assert wildedge.get_config_with_status() == ({"limit": 7}, True)
+    assert urlopen.call_count == 2
+
+
+def test_invalid_schema_still_blocks_fetch_after_client_recovery(urlopen, monkeypatch):
+    monkeypatch.setenv("WILDEDGE_DSN", "invalid")
+    wildedge.set_config_schema("invalid")
+    monkeypatch.setenv("WILDEDGE_DSN", DSN)
+    assert wildedge.get_config_with_status() == ({}, False)
+    urlopen.assert_not_called()
+
+
 def test_closed_client_returns_defaults_without_fetching(urlopen, schema):
     client = wildedge.WildEdge(dsn=DSN)
     client.set_config_schema(schema)

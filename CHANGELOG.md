@@ -16,6 +16,9 @@ under Unreleased and move into a version section at release time.
 
 ### Changed
 
+- If the default client cannot start during `set_config_schema()`, the SDK
+  keeps the bundled defaults available and applies the schema when the client
+  starts successfully.
 - Invalid bundled schemas or defaults now trigger a warning during
   `set_config_schema()`. The previous valid schema stays active. If the first
   registration fails, reads return `{}` without fetching until a

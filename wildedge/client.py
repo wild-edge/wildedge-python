@@ -51,7 +51,12 @@ from wildedge.paths import (
 from wildedge.platforms import detect_device, start_sampler, stop_sampler
 from wildedge.platforms.device_info import DeviceInfo
 from wildedge.queue import EventQueue, QueuePolicy
-from wildedge.sdk_config import ConfigError, SDKConfig
+from wildedge.sdk_config import (
+    UNREGISTERED_CONFIG,
+    ConfigError,
+    SDKConfig,
+    register_schema,
+)
 from wildedge.settings import read_client_env, resolve_app_identity
 from wildedge.timing import Timer, elapsed_ms
 from wildedge.tracing import (
@@ -119,10 +124,6 @@ def parse_dsn(dsn: str) -> tuple[str, str, str]:
 
 # One informative log line per process for the intentional no-DSN mode.
 _noop_notice_logged = False
-
-# Clients without a bundled schema accept arbitrary config objects. Keep this
-# distinct from a caller explicitly registering the permissive schema {}.
-_UNREGISTERED_CONFIG = SDKConfig({})
 
 
 class SpanContextManager:
@@ -296,7 +297,7 @@ class WildEdge:
         dsn = env.dsn
         debug = env.debug
         self.noop = False
-        self._sdk_config: SDKConfig | None = _UNREGISTERED_CONFIG
+        self._sdk_config: SDKConfig | None = UNREGISTERED_CONFIG
         self._config_strict_warned = False
         # (secret, host, project_key), so init(dsn=...) can tell when a
         # requested destination matches this client. None for a no-op client.
@@ -480,19 +481,7 @@ class WildEdge:
 
     def set_config_schema(self, json_schema: dict[str, Any] | str) -> None:
         """Install a bundled schema or warn and retain the last valid schema."""
-        try:
-            self._sdk_config = SDKConfig(json_schema)
-        except ConfigError as exc:
-            # A failed first registration must not allow unchecked remote values.
-            if self._sdk_config is _UNREGISTERED_CONFIG:
-                self._sdk_config = None
-            logger.warning(
-                "wildedge: invalid bundled config schema (%s), %s",
-                exc,
-                "remote config disabled until a valid schema is registered"
-                if self._sdk_config is None
-                else "keeping the previous schema and defaults",
-            )
+        self._sdk_config = register_schema(json_schema, self._sdk_config)
 
     def get_config(
         self, defaults_only: bool = False, *, strict: bool | None = None

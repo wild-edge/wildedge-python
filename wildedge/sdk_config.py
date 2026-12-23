@@ -204,3 +204,26 @@ class SDKConfig:
         settings = payload["config"]
         _fill_defaults(settings, self.defaults)
         return _validate(self.schema, settings)
+
+
+# Distinguish no registration from an explicitly registered permissive schema.
+UNREGISTERED_CONFIG = SDKConfig({})
+
+
+def register_schema(
+    schema: dict[str, Any] | str, previous: SDKConfig | None
+) -> SDKConfig | None:
+    """Keep the last valid schema, blocking unchecked reads if the first fails."""
+    try:
+        return SDKConfig(schema)
+    except ConfigError as exc:
+        if previous is UNREGISTERED_CONFIG:
+            previous = None
+        logger.warning(
+            "wildedge: invalid bundled config schema (%s), %s",
+            exc,
+            "remote config disabled until a valid schema is registered"
+            if previous is None
+            else "keeping the previous schema and defaults",
+        )
+        return previous
