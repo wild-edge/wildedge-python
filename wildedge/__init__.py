@@ -1,5 +1,7 @@
 """WildEdge Python SDK."""
 
+from typing import TYPE_CHECKING
+
 from wildedge.attachments import Attachment
 from wildedge.client import SpanContextManager, WildEdge
 from wildedge.convenience import init
@@ -15,6 +17,7 @@ from wildedge.defaults import (
     trace,
     track_span,
 )
+from wildedge.defaults import peek_default_client as _peek_default_client
 from wildedge.events import (
     AdapterDownload,
     AdapterLoad,
@@ -81,6 +84,7 @@ __all__ = [
     "get_span_context",
     "get_trace_context",
     "init",
+    "is_remote_config_valid",
     "llm_api",
     "register_model",
     "set_config_schema",
@@ -91,3 +95,14 @@ __all__ = [
     "track",
     "track_span",
 ]
+
+if TYPE_CHECKING:
+    is_remote_config_valid: bool
+else:
+
+    def __getattr__(name: str) -> bool:
+        """Read config status from the current client without initializing one."""
+        if name == "is_remote_config_valid":
+            client = _peek_default_client()
+            return client is not None and client.is_remote_config_valid
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -7,15 +7,18 @@ under Unreleased and move into a version section at release time.
 
 ## 0.4.1 - 2026-12-23
 
+### Added
+
+- Check `wildedge.is_remote_config_valid` or `client.is_remote_config_valid`
+  after `get_config()` to see whether the latest call used validated remote
+  settings. The flag is `False` before the first read and after a failed or
+  skipped fetch. `get_config()` continues to return a dictionary.
+
 ### Changed
 
-- **Breaking change** — `wildedge.get_config()` and `WildEdge.get_config()`
-  now return `(settings, is_remote_config_valid)`. Unpack both values and
-  regenerate any `wildedge config-hints` files. Failed validation, unavailable
-  remote settings and `defaults_only=True` return bundled defaults and `False`.
 - Invalid bundled schemas or defaults now trigger a warning during
   `set_config_schema()`. The previous valid schema stays active. If the first
-  registration fails, reads return `({}, False)` without fetching until a
+  registration fails, reads return `{}` without fetching until a
   valid schema is registered.
 
 ### Removed
@@ -23,7 +26,7 @@ under Unreleased and move into a version section at release time.
 - Removed strict mode from `get_config()`. Fetch and validation failures
   no longer raise `ConfigError`, even with `strict=True`. The SDK still accepts
   the deprecated `strict` keyword, ignores it and logs a warning once per client.
-  Remove the keyword and check `is_remote_config_valid` instead.
+  Remove the keyword and check `wildedge.is_remote_config_valid` instead.
 
 ## 0.4.0 - 2026-12-22
 

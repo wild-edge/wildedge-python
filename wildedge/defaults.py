@@ -76,12 +76,12 @@ def set_config_schema(json_schema: dict[str, Any] | str) -> None:
 
 def get_config(
     defaults_only: bool = False, *, strict: bool | None = None
-) -> tuple[dict[str, Any], bool]:
-    """Return (settings, is_remote_config_valid) for the default client.
+) -> dict[str, Any]:
+    """Return validated settings or the default client's bundled defaults.
 
-    Failed or skipped fetches return bundled defaults and False. Set
-    defaults_only=True to skip the request. The strict keyword is deprecated
-    and ignored.
+    Check wildedge.is_remote_config_valid after the call to see whether remote
+    settings were used. Set defaults_only=True to skip the request. The strict
+    keyword is deprecated and ignored.
     """
     global _strict_warned_without_client
     client = peek_default_client() if defaults_only else _config_client()
@@ -90,7 +90,7 @@ def get_config(
         if strict is not None and not _strict_warned_without_client:
             _strict_warned_without_client = True
             logger.warning(LOG_CONFIG_STRICT_DEPRECATED)
-        return {}, False
+        return {}
     return client.get_config(defaults_only=defaults_only, strict=strict)
 
 

@@ -81,8 +81,8 @@ if TYPE_CHECKING:
 
     def get_config(
         defaults_only: bool = False, *, strict: bool | None = None
-    ) -> tuple[{result}, bool]:
-        '''The strict keyword is deprecated and ignored. Check is_remote_config_valid.'''
+    ) -> {result}:
+        '''The strict keyword is deprecated and ignored. Check wildedge.is_remote_config_valid.'''
         ...
 else:
     from wildedge import get_config as get_config

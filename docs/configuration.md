@@ -26,11 +26,21 @@ from pathlib import Path
 import wildedge
 
 wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
-settings, is_remote_config_valid = wildedge.get_config()
+settings = wildedge.get_config()
+if not wildedge.is_remote_config_valid:
+    print("Using bundled defaults")
 ```
 
-The flag is `True` only when the remote config passes validation, including
-when the resulting settings match the bundled defaults.
+`get_config()` returns a dictionary. To check its source, read
+`wildedge.is_remote_config_valid` after the call. It starts as `False` and
+is `True` only when the latest call fetched and validated remote settings,
+even if they match the defaults. Installing a new schema resets it to `False`.
+
+The module attribute follows the current default client. Read it through
+`wildedge` each time because `from wildedge import is_remote_config_valid`
+captures the value at import time. For an individual client, check
+`client.is_remote_config_valid`. Calls sharing a client share its latest
+status. Reading the flag never starts a client or makes a request.
 
 Each online call fetches `/api/sdk-configs/<project-key-uuid>` on the DSN
 host with a five-second timeout. The request omits the ingestion secret.
@@ -59,15 +69,15 @@ a response.
 
 If SDK Configs is disabled on your WildEdge instance, the instance is
 unavailable, or the device has no internet access, `get_config()` automatically
-returns `(bundled_defaults, False)`. If any field fails validation, the SDK
-discards the entire response, logs the field path and returns the same
-fallback. Without a registered schema, the defaults are `{}`.
+returns the bundled defaults and sets the flag to `False`. If any field fails
+validation, the SDK discards the entire response, logs the field path and
+returns the same fallback. Without a registered schema, the defaults are `{}`.
 
 Choose defaults that work on first launch. The SDK never caches remote
 settings, and the next call to `get_config()` tries to fetch them again.
 
-Use `get_config(defaults_only=True)` to skip the request and receive
-`(bundled_defaults, False)`.
+Use `get_config(defaults_only=True)` to skip the request. This returns the
+bundled defaults and sets the flag to `False`.
 
 ### Upgrading from 0.4.0
 
@@ -75,8 +85,9 @@ Version 0.4.1 removed strict mode from `wildedge.get_config()` and
 `WildEdge.get_config()`. Fetch and validation failures no longer raise
 `wildedge.ConfigError`, even with `strict=True`.
 
-Remove the `strict` argument, unpack both return values and check
-`is_remote_config_valid` where you previously caught `wildedge.ConfigError`.
+Existing dictionary access continues to work. Remove the `strict` argument
+and check `wildedge.is_remote_config_valid` where you previously caught
+`wildedge.ConfigError`.
 For compatibility, the SDK still accepts the deprecated keyword. Passing
 either `True` or `False` logs a warning once per client and leaves the result
 unchanged.
@@ -90,9 +101,9 @@ fields, including the complete default object for each group.
 If the schema or its defaults are invalid, `set_config_schema()` logs a
 warning and keeps the last successfully registered schema and defaults.
 If the first registration fails, `get_config()` skips the request and returns
-`({}, False)` until you register a valid schema. Apps that never register a
-schema or explicitly register `{}` accept any config object and have empty
-defaults.
+`{}` with the flag set to `False` until you register a valid schema.
+Apps that never register a schema or explicitly register `{}` accept any
+config object and have empty defaults.
 
 | Type | Supported constraints |
 |---|---|
@@ -106,7 +117,7 @@ For optional key completions, run
 `wildedge config-hints schema.json > config_hints.py` and use
 `from config_hints import get_config`. The command exits with an error for an
 invalid schema, so you can also use it to check schemas in CI. Regenerate
-the file when upgrading from 0.4.0 or changing the bundled schema.
+the file when changing the bundled schema.
 The hints include defaults and required keys. Declare
 each field's type in `properties` to validate it and avoid an `Any` hint.
 
