@@ -14,7 +14,7 @@ import threading
 from typing import Any
 
 from wildedge import constants
-from wildedge.client import SpanContextManager, WildEdge
+from wildedge.client import LOG_CONFIG_STRICT_DEPRECATED, SpanContextManager, WildEdge
 from wildedge.events.span import SpanKind, SpanStatus
 from wildedge.hubs.registry import supported_hubs
 from wildedge.integrations.registry import supported_integrations
@@ -25,6 +25,7 @@ from wildedge.tracing import trace_context
 
 _lock = threading.Lock()
 _default_client: WildEdge | None = None
+_strict_warned_without_client = False
 
 
 def set_default_client(client: WildEdge | None) -> None:
@@ -82,9 +83,13 @@ def get_config(
     defaults_only=True to skip the request. The strict keyword is deprecated
     and ignored.
     """
+    global _strict_warned_without_client
     client = peek_default_client() if defaults_only else _config_client()
     if client is None:
         # No schema has been registered. Avoid starting the telemetry client.
+        if strict is not None and not _strict_warned_without_client:
+            _strict_warned_without_client = True
+            logger.warning(LOG_CONFIG_STRICT_DEPRECATED)
         return {}, False
     return client.get_config(defaults_only=defaults_only, strict=strict)
 

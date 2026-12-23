@@ -79,7 +79,11 @@ if TYPE_CHECKING:
 
 {indent(declarations, "    ")}
 
-    def get_config(defaults_only: bool = False) -> tuple[{result}, bool]: ...
+    def get_config(
+        defaults_only: bool = False, *, strict: bool | None = None
+    ) -> tuple[{result}, bool]:
+        '''The strict keyword is deprecated and ignored. Check is_remote_config_valid.'''
+        ...
 else:
     from wildedge import get_config as get_config
 """

@@ -85,6 +85,10 @@ ERROR_UNKNOWN_INTEGRATION = (
     "available hubs: {hubs}"
 )
 LOG_REGISTERED_MODEL = "wildedge: registered model id=%s format=%s"
+LOG_CONFIG_STRICT_DEPRECATED = (
+    "wildedge: get_config() keyword 'strict' is deprecated and ignored. "
+    "Check the returned is_remote_config_valid flag instead."
+)
 LOG_INSTRUMENT_TORCH_KERAS = (
     "wildedge: instrument(%r) - inference hooks fire automatically "
     "on register_model(); use client.load() for load/unload tracking"
@@ -501,10 +505,7 @@ class WildEdge:
         """
         if strict is not None and not self._config_strict_warned:
             self._config_strict_warned = True
-            logger.warning(
-                "wildedge: get_config() keyword 'strict' is deprecated and ignored. "
-                "Check the returned is_remote_config_valid flag instead."
-            )
+            logger.warning(LOG_CONFIG_STRICT_DEPRECATED)
         config = self._sdk_config
         if config is None:
             return {}, False

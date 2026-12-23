@@ -308,6 +308,22 @@ def test_explicit_strict_warns_once_per_client(urlopen, strict, caplog):
     urlopen.assert_not_called()
 
 
+def test_strict_warns_without_starting_a_client(monkeypatch, caplog):
+    monkeypatch.setattr("wildedge.defaults._strict_warned_without_client", False)
+    with (
+        patch("wildedge.defaults._client_from_env") as create,
+        caplog.at_level("WARNING", logger="wildedge"),
+    ):
+        assert wildedge.get_config(defaults_only=True) == ({}, False)
+        assert not caplog.records
+        assert wildedge.get_config(defaults_only=True, strict=True) == ({}, False)
+        assert "'strict' is deprecated" in caplog.text
+        assert "is_remote_config_valid" in caplog.text
+        assert wildedge.get_config(defaults_only=True, strict=False) == ({}, False)
+        assert len(caplog.records) == 1
+        create.assert_not_called()
+
+
 def test_empty_schema_accepts_arbitrary_settings(urlopen):
     wildedge.set_config_schema({})
     wildedge.set_config_schema("invalid")
