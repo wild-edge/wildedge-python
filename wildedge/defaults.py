@@ -58,8 +58,10 @@ def get_client() -> WildEdge:
         return _default_client
 
 
-def _config_client() -> WildEdge | None:
+def _config_client(*, defaults_only: bool = False) -> WildEdge | None:
     """Keep lazy client initialization failures out of the config API."""
+    if defaults_only:
+        return peek_default_client()
     try:
         return get_client()
     except Exception as exc:
@@ -79,12 +81,12 @@ def get_config(
 ) -> dict[str, Any]:
     """Return validated settings or the default client's bundled defaults.
 
-    Check wildedge.is_remote_config_valid after the call to see whether remote
-    settings were used. Set defaults_only=True to skip the request. The strict
-    keyword is deprecated and ignored.
+    Use get_config_with_status() to check whether remote settings were used.
+    Set defaults_only=True to skip the request. The strict keyword is
+    deprecated and ignored.
     """
     global _strict_warned_without_client
-    client = peek_default_client() if defaults_only else _config_client()
+    client = _config_client(defaults_only=defaults_only)
     if client is None:
         # No schema has been registered. Avoid starting the telemetry client.
         if strict is not None and not _strict_warned_without_client:
@@ -92,6 +94,19 @@ def get_config(
             logger.warning(LOG_CONFIG_STRICT_DEPRECATED)
         return {}
     return client.get_config(defaults_only=defaults_only, strict=strict)
+
+
+def get_config_with_status(
+    defaults_only: bool = False,
+) -> tuple[dict[str, Any], bool]:
+    """Return (settings, is_remote_config_valid) for one default-client read.
+
+    Failed or skipped fetches return bundled defaults and False.
+    """
+    client = _config_client(defaults_only=defaults_only)
+    if client is None:
+        return {}, False
+    return client.get_config_with_status(defaults_only=defaults_only)
 
 
 def _client_from_env() -> WildEdge:

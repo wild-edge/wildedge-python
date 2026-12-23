@@ -87,7 +87,7 @@ ERROR_UNKNOWN_INTEGRATION = (
 LOG_REGISTERED_MODEL = "wildedge: registered model id=%s format=%s"
 LOG_CONFIG_STRICT_DEPRECATED = (
     "wildedge: get_config() keyword 'strict' is deprecated and ignored. "
-    "Check is_remote_config_valid after calling get_config() instead."
+    "Use get_config_with_status() to check whether remote settings were used."
 )
 LOG_INSTRUMENT_TORCH_KERAS = (
     "wildedge: instrument(%r) - inference hooks fire automatically "
@@ -297,7 +297,6 @@ class WildEdge:
         debug = env.debug
         self.noop = False
         self._sdk_config: SDKConfig | None = _UNREGISTERED_CONFIG
-        self._is_remote_config_valid = False
         self._config_strict_warned = False
         # (secret, host, project_key), so init(dsn=...) can tell when a
         # requested destination matches this client. None for a no-op client.
@@ -487,7 +486,6 @@ class WildEdge:
             # A failed first registration must not allow unchecked remote values.
             if self._sdk_config is _UNREGISTERED_CONFIG:
                 self._sdk_config = None
-                self._is_remote_config_valid = False
             logger.warning(
                 "wildedge: invalid bundled config schema (%s), %s",
                 exc,
@@ -495,32 +493,36 @@ class WildEdge:
                 if self._sdk_config is None
                 else "keeping the previous schema and defaults",
             )
-        else:
-            self._is_remote_config_valid = False
-
-    @property
-    def is_remote_config_valid(self) -> bool:
-        """Whether the last get_config() read used validated remote settings."""
-        return self._is_remote_config_valid
 
     def get_config(
         self, defaults_only: bool = False, *, strict: bool | None = None
     ) -> dict[str, Any]:
         """Return validated settings or bundled defaults if the fetch fails or is skipped.
 
-        Check is_remote_config_valid after the call to see whether remote
-        settings were used. The strict keyword is deprecated and ignored.
+        Use get_config_with_status() to check whether remote settings were
+        used. The strict keyword is deprecated and ignored.
         """
         if strict is not None and not self._config_strict_warned:
             self._config_strict_warned = True
             logger.warning(LOG_CONFIG_STRICT_DEPRECATED)
+        settings, _ = self.get_config_with_status(defaults_only=defaults_only)
+        return settings
+
+    def get_config_with_status(
+        self, defaults_only: bool = False
+    ) -> tuple[dict[str, Any], bool]:
+        """Return (settings, is_remote_config_valid) for this read.
+
+        A validated remote response returns True. Failed or skipped fetches
+        return a fresh copy of the bundled defaults and False.
+        """
         config = self._sdk_config
         if config is None:
-            return {}
+            return {}, False
         if not defaults_only and self.destination and not self.closed:
             _, host, project_key = self.destination
             try:
-                settings = config.fetch(host, project_key)
+                return config.fetch(host, project_key), True
             except ConfigError as exc:
                 logger.warning("wildedge: %s, using bundled defaults", exc)
             except Exception as exc:
@@ -529,13 +531,7 @@ class WildEdge:
                     "wildedge: config fetch failed (%s), using bundled defaults",
                     type(exc).__name__,
                 )
-            else:
-                if self._sdk_config is config:
-                    self._is_remote_config_valid = True
-                return settings
-        if self._sdk_config is config:
-            self._is_remote_config_valid = False
-        return deepcopy(config.defaults)
+        return deepcopy(config.defaults), False
 
     def publish(self, event_dict: dict) -> None:
         if self.closed or self.noop:

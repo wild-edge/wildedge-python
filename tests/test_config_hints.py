@@ -28,12 +28,17 @@ def test_cli_hints_preserve_plain_get_config(tmp_path, capsys):
     assert "'mode': t.NotRequired[t.Literal['fast', 'slow']]" in code
     assert "'extra': t.Any" in code
     assert "-> _Config2:" in code
+    assert (
+        "get_config_with_status(defaults_only: bool = False) -> tuple[_Config2, bool]"
+        in code
+    )
     assert "*, strict: bool | None = None" in code
     assert "strict keyword is deprecated" in code
     module = tmp_path / "config_hints.py"
     module.write_text(code, encoding="utf-8")
     namespace = runpy.run_path(str(module))
     assert namespace["get_config"] is wildedge.get_config
+    assert namespace["get_config_with_status"] is wildedge.get_config_with_status
     assert "_Config1" not in namespace
 
 

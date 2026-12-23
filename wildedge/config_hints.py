@@ -17,7 +17,7 @@ _SCALARS = {
 
 
 def generate_config_hints(schema: str | dict[str, Any]) -> str:
-    """Emit a typed import of get_config. No config types exist at runtime."""
+    """Emit typed imports for both config readers without runtime models."""
     config = SDKConfig(schema)
     definitions: list[str] = []
 
@@ -82,8 +82,11 @@ if TYPE_CHECKING:
     def get_config(
         defaults_only: bool = False, *, strict: bool | None = None
     ) -> {result}:
-        '''The strict keyword is deprecated and ignored. Check wildedge.is_remote_config_valid.'''
+        '''The strict keyword is deprecated and ignored. Use get_config_with_status().'''
         ...
+
+    def get_config_with_status(defaults_only: bool = False) -> tuple[{result}, bool]: ...
 else:
     from wildedge import get_config as get_config
+    from wildedge import get_config_with_status as get_config_with_status
 """

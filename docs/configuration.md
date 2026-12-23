@@ -18,7 +18,7 @@ Full reference for all `WildEdge` client parameters. For runtime behavior
 
 Set `WILDEDGE_DSN` or call `wildedge.init(dsn=...)` first. Bundle the JSON
 Schema downloaded from the dashboard and register it as a dictionary or JSON
-string. Both functions also work on individual `WildEdge` clients.
+string. The same functions are available on individual `WildEdge` clients.
 
 ```python
 from pathlib import Path
@@ -26,21 +26,16 @@ from pathlib import Path
 import wildedge
 
 wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
-settings = wildedge.get_config()
-if not wildedge.is_remote_config_valid:
+config, is_remote_config_valid = wildedge.get_config_with_status()
+if not is_remote_config_valid:
     print("Using bundled defaults")
 ```
 
-`get_config()` returns a dictionary. To check its source, read
-`wildedge.is_remote_config_valid` after the call. It starts as `False` and
-is `True` only when the latest call fetched and validated remote settings,
-even if they match the defaults. Installing a new schema resets it to `False`.
-
-The module attribute follows the current default client. Read it through
-`wildedge` each time because `from wildedge import is_remote_config_valid`
-captures the value at import time. For an individual client, check
-`client.is_remote_config_valid`. Calls sharing a client share its latest
-status. Reading the flag never starts a client or makes a request.
+Use `get_config()` when you only need the settings dictionary.
+`get_config_with_status()` returns that dictionary and a boolean in one
+call. The boolean is `True` when the remote settings passed validation,
+even if they match the defaults. Each result carries its own status, so
+concurrent calls on the same client cannot overwrite each other's flag.
 
 Each online call fetches `/api/sdk-configs/<project-key-uuid>` on the DSN
 host with a five-second timeout. The request omits the ingestion secret.
@@ -53,7 +48,7 @@ merge recursively. An override replaces an entire array or scalar value.
 For example, the published default for `detection` is
 `{"max_results": 3, "min_confidence": 0.8}`. With only `max_results` overridden
 to `5`, a successful fetch sets `is_remote_config_valid` to `True` and gives
-you this `settings` dictionary.
+you this `config` dictionary.
 
 ```json
 {"detection": {"max_results": 5, "min_confidence": 0.8}}
@@ -68,16 +63,16 @@ a response.
 ### Offline fallback
 
 If SDK Configs is disabled on your WildEdge instance, the instance is
-unavailable, or the device has no internet access, `get_config()` automatically
-returns the bundled defaults and sets the flag to `False`. If any field fails
+unavailable, or the device has no internet access, both functions return
+the bundled defaults. `get_config_with_status()` also returns `False`. If any field fails
 validation, the SDK discards the entire response, logs the field path and
 returns the same fallback. Without a registered schema, the defaults are `{}`.
 
 Choose defaults that work on first launch. The SDK never caches remote
-settings, and the next call to `get_config()` tries to fetch them again.
+settings, and the next online call tries to fetch them again.
 
-Use `get_config(defaults_only=True)` to skip the request. This returns the
-bundled defaults and sets the flag to `False`.
+Pass `defaults_only=True` to skip the request. `get_config()` returns the
+bundled defaults and `get_config_with_status()` returns `(defaults, False)`.
 
 ### Upgrading from 0.4.0
 
@@ -89,10 +84,10 @@ To prevent that crash, 0.4.1 removed strict mode from `wildedge.get_config()`
 and `WildEdge.get_config()`. When a fetch or validation fails, the SDK logs
 a warning and returns the bundled defaults, even with `strict=True`.
 
-Existing dictionary access continues to work. Remove the `strict` argument
-and check `wildedge.is_remote_config_valid` where you previously caught
-`wildedge.ConfigError`.
-For compatibility, the SDK still accepts the deprecated keyword. Passing
+Existing dictionary access continues to work. Where you previously caught
+`wildedge.ConfigError`, call `get_config_with_status()` and check the
+returned boolean. For compatibility, `get_config()` still accepts the
+deprecated `strict` keyword. Passing
 either `True` or `False` logs a warning once per client and leaves the result
 unchanged.
 
@@ -104,8 +99,9 @@ fields, including the complete default object for each group.
 
 If the schema or its defaults are invalid, `set_config_schema()` logs a
 warning and keeps the last successfully registered schema and defaults.
-If the first registration fails, `get_config()` skips the request and returns
-`{}` with the flag set to `False` until you register a valid schema.
+If the first registration fails, both functions skip the request until you
+register a valid schema. `get_config()` returns `{}` and
+`get_config_with_status()` returns `({}, False)`.
 Apps that never register a schema or explicitly register `{}` accept any
 config object and have empty defaults.
 
@@ -119,7 +115,8 @@ config object and have empty defaults.
 
 For optional key completions, run
 `wildedge config-hints schema.json > config_hints.py` and use
-`from config_hints import get_config`. The command exits with an error for an
+`from config_hints import get_config, get_config_with_status`. Regenerate
+older hints to include the new function. The command exits with an error for an
 invalid schema, so you can also use it to check schemas in CI. Regenerate
 the file when changing the bundled schema.
 The hints include defaults and required keys. Declare

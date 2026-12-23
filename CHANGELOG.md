@@ -9,10 +9,10 @@ under Unreleased and move into a version section at release time.
 
 ### Added
 
-- Check `wildedge.is_remote_config_valid` or `client.is_remote_config_valid`
-  after `get_config()` to see whether the latest call used validated remote
-  settings. The flag is `False` before the first read and after a failed or
-  skipped fetch. `get_config()` continues to return a dictionary.
+- `wildedge.get_config_with_status()` and `client.get_config_with_status()`
+  return `(config, is_remote_config_valid)` for a single read. Each caller
+  gets its own status, even when requests overlap. A failed or skipped fetch
+  returns bundled defaults and `False`. `get_config()` still returns a dictionary.
 
 ### Changed
 
@@ -28,7 +28,7 @@ under Unreleased and move into a version section at release time.
   Fetch and validation failures now return bundled defaults, even with
   `strict=True`. The SDK accepts the deprecated `strict` keyword, ignores it
   and logs a warning once per client.
-  Remove the keyword and check `wildedge.is_remote_config_valid` instead.
+  Use `get_config_with_status()` to handle failures explicitly.
 
 ## 0.4.0 - 2026-12-22
 
