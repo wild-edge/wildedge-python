@@ -79,9 +79,7 @@ if TYPE_CHECKING:
 
 {indent(declarations, "    ")}
 
-    def get_config(
-        defaults_only: bool = False, *, strict: bool = False
-    ) -> {result}: ...
+    def get_config(defaults_only: bool = False) -> tuple[{result}, bool]: ...
 else:
     from wildedge import get_config as get_config
 """

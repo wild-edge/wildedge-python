@@ -26,8 +26,11 @@ from pathlib import Path
 import wildedge
 
 wildedge.set_config_schema(Path("schema.json").read_text(encoding="utf-8"))
-settings = wildedge.get_config()
+settings, is_remote_config_valid = wildedge.get_config()
 ```
+
+The flag is `True` only when the remote config passes validation, including
+when the resulting settings match the bundled defaults.
 
 Each online call fetches `/api/sdk-configs/<project-key-uuid>` on the DSN
 host with a five-second timeout. The request omits the ingestion secret.
@@ -39,7 +42,8 @@ merge recursively. An override replaces an entire array or scalar value.
 
 For example, the published default for `detection` is
 `{"max_results": 3, "min_confidence": 0.8}`. With only `max_results` overridden
-to `5`, `get_config()` returns the following settings after a successful fetch.
+to `5`, a successful fetch sets `is_remote_config_valid` to `True` and gives
+you this `settings` dictionary.
 
 ```json
 {"detection": {"max_results": 5, "min_confidence": 0.8}}
@@ -55,24 +59,33 @@ a response.
 
 If SDK Configs is disabled on your WildEdge instance, the instance is
 unavailable, or the device has no internet access, `get_config()` automatically
-returns the full set of defaults from the JSON Schema you registered. The
-same fallback applies if the response fails validation.
+returns `(bundled_defaults, False)`. If any field fails validation, the SDK
+discards the entire response, logs the field path and returns the same
+fallback. Without a registered schema, the defaults are `{}`.
 
 Choose defaults that work on first launch. The SDK never caches remote
 settings, and the next call to `get_config()` tries to fetch them again.
 
-- Use `get_config(defaults_only=True)` to skip the request and read the defaults.
-- Use `get_config(strict=True)` to handle failures yourself. It raises
-  `wildedge.ConfigError` if fetching or validation fails. Validation errors
-  identify the field, for example `$.detection.max_results`.
+Use `get_config(defaults_only=True)` to skip the request and receive
+`(bundled_defaults, False)`.
+
+When upgrading from 0.4.0, unpack both return values and replace any
+`except wildedge.ConfigError` around `get_config()` with a check of
+`is_remote_config_valid`. The `strict` keyword is deprecated. Passing either
+`True` or `False` logs a warning once per client and has no effect on the result.
 
 ### Schema and editor hints
 
 The SDK checks the dashboard's portable JSON Schema Draft 2020-12 subset.
 Use one type per field, up to 16 levels deep. Put `default` on top-level
-fields, including the complete default object for each group. Invalid rules
-or defaults raise `ConfigError` at registration. The initial schema `{}`
-accepts any config object and has empty defaults.
+fields, including the complete default object for each group.
+
+If the schema or its defaults are invalid, `set_config_schema()` logs a
+warning and keeps the last successfully registered schema and defaults.
+If the first registration fails, `get_config()` skips the request and returns
+`({}, False)` until you register a valid schema. Apps that never register a
+schema or explicitly register `{}` accept any config object and have empty
+defaults.
 
 | Type | Supported constraints |
 |---|---|
@@ -84,10 +97,11 @@ accepts any config object and has empty defaults.
 
 For optional key completions, run
 `wildedge config-hints schema.json > config_hints.py` and use
-`from config_hints import get_config`. Regenerate the file when you change
-the bundled schema. The hints include defaults and required keys. Declare
+`from config_hints import get_config`. The command exits with an error for an
+invalid schema, so you can also use it to check schemas in CI. Regenerate
+the file when upgrading from 0.4.0 or changing the bundled schema.
+The hints include defaults and required keys. Declare
 each field's type in `properties` to validate it and avoid an `Any` hint.
-At runtime the function still returns a plain dictionary.
 
 ## Advanced
 

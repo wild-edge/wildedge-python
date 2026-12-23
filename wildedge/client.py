@@ -116,6 +116,10 @@ def parse_dsn(dsn: str) -> tuple[str, str, str]:
 # One informative log line per process for the intentional no-DSN mode.
 _noop_notice_logged = False
 
+# Clients without a bundled schema accept arbitrary config objects. Keep this
+# distinct from a caller explicitly registering the permissive schema {}.
+_UNREGISTERED_CONFIG = SDKConfig({})
+
 
 class SpanContextManager:
     def __init__(
@@ -288,7 +292,8 @@ class WildEdge:
         dsn = env.dsn
         debug = env.debug
         self.noop = False
-        self._sdk_config = SDKConfig({})
+        self._sdk_config: SDKConfig | None = _UNREGISTERED_CONFIG
+        self._config_strict_warned = False
         # (secret, host, project_key), so init(dsn=...) can tell when a
         # requested destination matches this client. None for a no-op client.
         self.destination: tuple[str, str, str] | None = None
@@ -470,29 +475,52 @@ class WildEdge:
         self.attachment_uploader = None
 
     def set_config_schema(self, json_schema: dict[str, Any] | str) -> None:
-        """Validate and install a bundled SDK schema and its defaults."""
-        self._sdk_config = SDKConfig(json_schema)
+        """Install a bundled schema or warn and retain the last valid schema."""
+        try:
+            self._sdk_config = SDKConfig(json_schema)
+        except ConfigError as exc:
+            # A failed first registration must not allow unchecked remote values.
+            if self._sdk_config is _UNREGISTERED_CONFIG:
+                self._sdk_config = None
+            logger.warning(
+                "wildedge: invalid bundled config schema (%s), %s",
+                exc,
+                "remote config disabled until a valid schema is registered"
+                if self._sdk_config is None
+                else "keeping the previous schema and defaults",
+            )
 
     def get_config(
-        self, defaults_only: bool = False, *, strict: bool = False
-    ) -> dict[str, Any]:
-        """Fetch validated settings, filling missing fields from bundled defaults.
+        self, defaults_only: bool = False, *, strict: bool | None = None
+    ) -> tuple[dict[str, Any], bool]:
+        """Return (settings, is_remote_config_valid).
 
-        defaults_only skips the request. strict raises ConfigError on a failed
-        fetch or validation instead of returning the defaults.
+        The flag is true only after a successful fetch and validation. Failed
+        or skipped requests return bundled defaults and False. The strict
+        keyword is deprecated and ignored.
         """
+        if strict is not None and not self._config_strict_warned:
+            self._config_strict_warned = True
+            logger.warning(
+                "wildedge: get_config() keyword 'strict' is deprecated and ignored. "
+                "Check the returned is_remote_config_valid flag instead."
+            )
         config = self._sdk_config
+        if config is None:
+            return {}, False
         if not defaults_only and self.destination and not self.closed:
             _, host, project_key = self.destination
             try:
-                return config.fetch(host, project_key)
+                return config.fetch(host, project_key), True
             except ConfigError as exc:
-                if strict:
-                    raise
                 logger.warning("wildedge: %s, using bundled defaults", exc)
-        elif strict and not defaults_only:
-            raise ConfigError("SDK Configs require an active client with a DSN")
-        return deepcopy(config.defaults)
+            except Exception as exc:
+                # Unexpected transport errors may contain sensitive request details.
+                logger.warning(
+                    "wildedge: config fetch failed (%s), using bundled defaults",
+                    type(exc).__name__,
+                )
+        return deepcopy(config.defaults), False
 
     def publish(self, event_dict: dict) -> None:
         if self.closed or self.noop:

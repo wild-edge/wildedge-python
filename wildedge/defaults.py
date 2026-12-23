@@ -57,17 +57,35 @@ def get_client() -> WildEdge:
         return _default_client
 
 
+def _config_client() -> WildEdge | None:
+    """Keep lazy client initialization failures out of the config API."""
+    try:
+        return get_client()
+    except Exception as exc:
+        logger.warning("wildedge: config client unavailable (%s)", type(exc).__name__)
+        return None
+
+
 def set_config_schema(json_schema: dict[str, Any] | str) -> None:
-    """Install a bundled SDK config schema on the default client."""
-    get_client().set_config_schema(json_schema)
+    """Install a bundled schema or warn and retain the last valid schema."""
+    client = _config_client()
+    if client is not None:
+        client.set_config_schema(json_schema)
 
 
-def get_config(defaults_only: bool = False, *, strict: bool = False) -> dict[str, Any]:
-    """Fetch validated settings or use defaults_only=True for bundled defaults."""
-    client = peek_default_client() if defaults_only else get_client()
+def get_config(
+    defaults_only: bool = False, *, strict: bool | None = None
+) -> tuple[dict[str, Any], bool]:
+    """Return (settings, is_remote_config_valid) for the default client.
+
+    Failed or skipped fetches return bundled defaults and False. Set
+    defaults_only=True to skip the request. The strict keyword is deprecated
+    and ignored.
+    """
+    client = peek_default_client() if defaults_only else _config_client()
     if client is None:
         # No schema has been registered. Avoid starting the telemetry client.
-        return {}
+        return {}, False
     return client.get_config(defaults_only=defaults_only, strict=strict)
 
 

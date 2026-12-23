@@ -259,13 +259,17 @@ your app.
 import wildedge
 
 wildedge.set_config_schema(json_schema)
-settings = wildedge.get_config()
+settings, is_remote_config_valid = wildedge.get_config()
 ```
 
-If SDK Configs is disabled on your WildEdge instance, the instance is
-unavailable, or the device has no internet access, `get_config()`
-automatically returns the defaults from your bundled JSON Schema.
-This works even on the first launch.
+`is_remote_config_valid` is `True` when the SDK fetches and validates the
+remote settings. If the response is invalid, SDK Configs is disabled, or the
+device is offline, you get the bundled defaults and `False`. This works even
+on the first launch.
+
+If the bundled schema or its defaults are invalid, WildEdge logs a warning
+and keeps the last valid schema. If the first registration fails,
+`get_config()` returns `({}, False)` until you register a valid schema.
 
 See [SDK Configs](docs/configuration.md#sdk-configs) for offline mode,
 error handling and optional dictionary key hints.

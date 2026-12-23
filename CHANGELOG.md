@@ -5,6 +5,24 @@ under Unreleased and move into a version section at release time.
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-23
+
+### Changed
+
+- **Breaking change** — `wildedge.get_config()` and `WildEdge.get_config()`
+  now return `(settings, is_remote_config_valid)`. Unpack both values and
+  regenerate any `wildedge config-hints` files. Failed validation, unavailable
+  remote settings and `defaults_only=True` return bundled defaults and `False`.
+- Invalid bundled schemas or defaults now trigger a warning during
+  `set_config_schema()`. The previous valid schema stays active. If the first
+  registration fails, reads return `({}, False)` without fetching until a
+  valid schema is registered.
+
+### Deprecated
+
+- The `strict` keyword on `get_config()` is ignored and logs a warning once
+  per client. Check the returned `is_remote_config_valid` flag instead.
+
 ## 0.4.0 - 2026-12-22
 
 ### Added
