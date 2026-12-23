@@ -51,7 +51,12 @@ from wildedge.paths import (
 from wildedge.platforms import detect_device, start_sampler, stop_sampler
 from wildedge.platforms.device_info import DeviceInfo
 from wildedge.queue import EventQueue, QueuePolicy
-from wildedge.sdk_config import ConfigError, SDKConfig
+from wildedge.sdk_config import (
+    UNREGISTERED_CONFIG,
+    ConfigError,
+    SDKConfig,
+    register_schema,
+)
 from wildedge.settings import read_client_env, resolve_app_identity
 from wildedge.timing import Timer, elapsed_ms
 from wildedge.tracing import (
@@ -85,6 +90,10 @@ ERROR_UNKNOWN_INTEGRATION = (
     "available hubs: {hubs}"
 )
 LOG_REGISTERED_MODEL = "wildedge: registered model id=%s format=%s"
+LOG_CONFIG_STRICT_DEPRECATED = (
+    "wildedge: get_config() keyword 'strict' is deprecated and ignored. "
+    "Use get_config_with_status() to check whether remote settings were used."
+)
 LOG_INSTRUMENT_TORCH_KERAS = (
     "wildedge: instrument(%r) - inference hooks fire automatically "
     "on register_model(); use client.load() for load/unload tracking"
@@ -288,7 +297,8 @@ class WildEdge:
         dsn = env.dsn
         debug = env.debug
         self.noop = False
-        self._sdk_config = SDKConfig({})
+        self._sdk_config: SDKConfig | None = UNREGISTERED_CONFIG
+        self._config_strict_warned = False
         # (secret, host, project_key), so init(dsn=...) can tell when a
         # requested destination matches this client. None for a no-op client.
         self.destination: tuple[str, str, str] | None = None
@@ -470,29 +480,47 @@ class WildEdge:
         self.attachment_uploader = None
 
     def set_config_schema(self, json_schema: dict[str, Any] | str) -> None:
-        """Validate and install a bundled SDK schema and its defaults."""
-        self._sdk_config = SDKConfig(json_schema)
+        """Install a bundled schema or warn and retain the last valid schema."""
+        self._sdk_config = register_schema(json_schema, self._sdk_config)
 
     def get_config(
-        self, defaults_only: bool = False, *, strict: bool = False
+        self, defaults_only: bool = False, *, strict: bool | None = None
     ) -> dict[str, Any]:
-        """Fetch validated settings, filling missing fields from bundled defaults.
+        """Return validated settings or bundled defaults if the fetch fails or is skipped.
 
-        defaults_only skips the request. strict raises ConfigError on a failed
-        fetch or validation instead of returning the defaults.
+        Use get_config_with_status() to check whether remote settings were
+        used. The strict keyword is deprecated and ignored.
+        """
+        if strict is not None and not self._config_strict_warned:
+            self._config_strict_warned = True
+            logger.warning(LOG_CONFIG_STRICT_DEPRECATED)
+        settings, _ = self.get_config_with_status(defaults_only=defaults_only)
+        return settings
+
+    def get_config_with_status(
+        self, defaults_only: bool = False
+    ) -> tuple[dict[str, Any], bool]:
+        """Return (settings, is_remote_config_valid) for this read.
+
+        A validated remote response returns True. Failed or skipped fetches
+        return a fresh copy of the bundled defaults and False.
         """
         config = self._sdk_config
+        if config is None:
+            return {}, False
         if not defaults_only and self.destination and not self.closed:
             _, host, project_key = self.destination
             try:
-                return config.fetch(host, project_key)
+                return config.fetch(host, project_key), True
             except ConfigError as exc:
-                if strict:
-                    raise
                 logger.warning("wildedge: %s, using bundled defaults", exc)
-        elif strict and not defaults_only:
-            raise ConfigError("SDK Configs require an active client with a DSN")
-        return deepcopy(config.defaults)
+            except Exception as exc:
+                # Unexpected transport errors may contain sensitive request details.
+                logger.warning(
+                    "wildedge: config fetch failed (%s), using bundled defaults",
+                    type(exc).__name__,
+                )
+        return deepcopy(config.defaults), False
 
     def publish(self, event_dict: dict) -> None:
         if self.closed or self.noop:

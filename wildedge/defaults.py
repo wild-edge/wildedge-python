@@ -11,27 +11,43 @@ from __future__ import annotations
 
 import os
 import threading
+from copy import deepcopy
 from typing import Any
 
 from wildedge import constants
-from wildedge.client import SpanContextManager, WildEdge
+from wildedge.client import LOG_CONFIG_STRICT_DEPRECATED, SpanContextManager, WildEdge
 from wildedge.events.span import SpanKind, SpanStatus
 from wildedge.hubs.registry import supported_hubs
 from wildedge.integrations.registry import supported_integrations
 from wildedge.logging import logger
 from wildedge.model import ModelHandle
+from wildedge.sdk_config import UNREGISTERED_CONFIG, SDKConfig, register_schema
 from wildedge.settings import parse_hub_list, parse_integration_list
 from wildedge.tracing import trace_context
 
 _lock = threading.Lock()
 _default_client: WildEdge | None = None
+_pending_config: SDKConfig | None = UNREGISTERED_CONFIG
+_strict_warned_without_client = False
+
+
+def _install_client(client: WildEdge | None) -> None:
+    """Apply a pending schema before publishing a client. Caller holds _lock."""
+    global _default_client, _pending_config
+    if (
+        client is not None
+        and _pending_config is not UNREGISTERED_CONFIG
+        and client._sdk_config is UNREGISTERED_CONFIG
+    ):
+        client._sdk_config = _pending_config
+    _default_client = client
+    _pending_config = UNREGISTERED_CONFIG
 
 
 def set_default_client(client: WildEdge | None) -> None:
     """Register ``client`` as the process default; ``None`` clears it."""
-    global _default_client
     with _lock:
-        _default_client = client
+        _install_client(client)
 
 
 def peek_default_client() -> WildEdge | None:
@@ -50,25 +66,84 @@ def get_client() -> WildEdge:
     ``WILDEDGE_HUBS``. When those variables are unset nothing is patched:
     auto-instrumentation stays opt-in.
     """
-    global _default_client
     with _lock:
-        if _default_client is None:
-            _default_client = _client_from_env()
-        return _default_client
+        client = _default_client
+        if client is None:
+            client = _client_from_env()
+            _install_client(client)
+        return client
+
+
+def _config_client(*, defaults_only: bool = False) -> WildEdge | None:
+    """Keep lazy client initialization failures out of the config API."""
+    if defaults_only:
+        return peek_default_client()
+    try:
+        return get_client()
+    except Exception as exc:
+        logger.warning("wildedge: config client unavailable (%s)", type(exc).__name__)
+        return None
 
 
 def set_config_schema(json_schema: dict[str, Any] | str) -> None:
-    """Install a bundled SDK config schema on the default client."""
-    get_client().set_config_schema(json_schema)
-
-
-def get_config(defaults_only: bool = False, *, strict: bool = False) -> dict[str, Any]:
-    """Fetch validated settings or use defaults_only=True for bundled defaults."""
-    client = peek_default_client() if defaults_only else get_client()
+    """Install a bundled schema or warn and retain the last valid schema."""
+    global _pending_config
+    client = _config_client()
     if client is None:
-        # No schema has been registered. Avoid starting the telemetry client.
-        return {}
+        # Validate and log outside the client lock. Initialization may have
+        # recovered by the time the schema is ready.
+        previous = _pending_config
+        config = register_schema(json_schema, previous)
+        if config is previous:
+            return
+        with _lock:
+            client = _default_client
+            if client is None:
+                _pending_config = config
+                return
+    client.set_config_schema(json_schema)
+
+
+def _pending_defaults() -> dict[str, Any]:
+    config = _pending_config
+    # A concurrent initialization may have already moved the schema.
+    if config is UNREGISTERED_CONFIG:
+        client = peek_default_client()
+        if client is not None:
+            return client.get_config(defaults_only=True)
+    return deepcopy(config.defaults) if config is not None else {}
+
+
+def get_config(
+    defaults_only: bool = False, *, strict: bool | None = None
+) -> dict[str, Any]:
+    """Return validated settings or the default client's bundled defaults.
+
+    Use get_config_with_status() to check whether remote settings were used.
+    Set defaults_only=True to skip the request. The strict keyword is
+    deprecated and ignored.
+    """
+    global _strict_warned_without_client
+    client = _config_client(defaults_only=defaults_only)
+    if client is None:
+        if strict is not None and not _strict_warned_without_client:
+            _strict_warned_without_client = True
+            logger.warning(LOG_CONFIG_STRICT_DEPRECATED)
+        return _pending_defaults()
     return client.get_config(defaults_only=defaults_only, strict=strict)
+
+
+def get_config_with_status(
+    defaults_only: bool = False,
+) -> tuple[dict[str, Any], bool]:
+    """Return (settings, is_remote_config_valid) for one default-client read.
+
+    Failed or skipped fetches return bundled defaults and False.
+    """
+    client = _config_client(defaults_only=defaults_only)
+    if client is None:
+        return _pending_defaults(), False
+    return client.get_config_with_status(defaults_only=defaults_only)
 
 
 def _client_from_env() -> WildEdge:

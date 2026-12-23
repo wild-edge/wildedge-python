@@ -2,8 +2,9 @@
 
 import io
 import json
-import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -89,9 +90,12 @@ def test_full_config_wins_online_and_preserves_offline_defaults(
     }
     urlopen.side_effect = [response(published), OSError("offline")]
 
-    assert client.get_config(strict=True) == published
-    assert client.get_config() == {"benchmark_params": defaults}
-    assert client.get_config(defaults_only=True) == {"benchmark_params": defaults}
+    assert client.get_config_with_status() == (published, True)
+    assert client.get_config_with_status() == ({"benchmark_params": defaults}, False)
+    assert client.get_config_with_status(defaults_only=True) == (
+        {"benchmark_params": defaults},
+        False,
+    )
     assert urlopen.call_count == 2
 
 
@@ -110,8 +114,9 @@ def test_partial_response_fills_missing_fields_without_sending_secret(
         "newer",
     )
     with caplog.at_level("DEBUG", logger="wildedge"):
-        params = wildedge.get_config(strict=True)["benchmark_params"]
-    assert params == {
+        settings, remote_valid = wildedge.get_config_with_status()
+    assert remote_valid is True
+    assert settings["benchmark_params"] == {
         "enabled": False,
         "delay_seconds": 2,
         "steps": [],
@@ -129,22 +134,82 @@ def test_partial_response_fills_missing_fields_without_sending_secret(
 def test_defaults_are_independent_of_caller_and_previous_responses(urlopen, schema):
     client = wildedge.init(dsn=DSN)
     client.set_config_schema(schema)
-    original = client.get_config(defaults_only=True)
+    original, remote_valid = client.get_config_with_status(defaults_only=True)
+    assert remote_valid is False
     schema["properties"]["benchmark_params"]["default"].clear()
-    wildedge.get_config(defaults_only=True)["benchmark_params"].clear()
+    local = wildedge.get_config(defaults_only=True)
+    local["benchmark_params"].clear()
     urlopen.assert_not_called()
     urlopen.side_effect = [
         response({"benchmark_params": {"delay_seconds": 0.0}}),
         response({}),
         response({"benchmark_params": {}}),
     ]
-    delay = client.get_config()["benchmark_params"]["delay_seconds"]
+    settings, remote_valid = client.get_config_with_status()
+    assert remote_valid is True
+    delay = settings["benchmark_params"]["delay_seconds"]
     assert type(delay) is int
     assert delay == 0
-    client.get_config(strict=True)["benchmark_params"]["steps"].clear()
-    assert wildedge.get_config() == original
+    settings = client.get_config(strict=True)
+    settings["benchmark_params"]["steps"].clear()
+    assert wildedge.get_config_with_status() == (original, True)
     assert client.get_config(defaults_only=True, strict=True) == original
     assert urlopen.call_count == 3
+
+
+def test_plain_get_config_preserves_dictionary_api(urlopen):
+    client = wildedge.init(dsn=DSN)
+    urlopen.side_effect = [response({"enabled": True}), response({"enabled": False})]
+    settings = wildedge.get_config()
+    assert type(settings) is dict
+    assert settings["enabled"] is True
+    assert client.get_config()["enabled"] is False
+    assert urlopen.call_count == 2
+
+
+def test_overlapping_reads_pair_status_with_their_own_settings(urlopen, schema):
+    client = wildedge.init(dsn=DSN)
+    client.set_config_schema(schema)
+    defaults = {"benchmark_params": schema["properties"]["benchmark_params"]["default"]}
+    first_started = Event()
+    resume_first = Event()
+
+    def fetch(*args, **kwargs):
+        if not first_started.is_set():
+            first_started.set()
+            if not resume_first.wait(timeout=5):
+                raise TimeoutError
+            return response({"benchmark_params": {"enabled": False}})
+        return response({"benchmark_params": {"enabled": "invalid"}})
+
+    urlopen.side_effect = fetch
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(wildedge.get_config_with_status)
+        try:
+            assert first_started.wait(timeout=5)
+            second = client.get_config_with_status()
+        finally:
+            resume_first.set()
+        settings, valid = first.result(timeout=5)
+
+    assert valid is True
+    assert settings["benchmark_params"]["enabled"] is False
+    assert second == (defaults, False)
+    assert urlopen.call_count == 2
+
+
+def test_in_flight_fetch_uses_schema_at_start_of_read(urlopen, schema):
+    client = wildedge.WildEdge(dsn=DSN)
+
+    def replace_schema(*args, **kwargs):
+        client.set_config_schema(schema)
+        return response({"benchmark_params": "old"})
+
+    urlopen.side_effect = replace_schema
+    assert client.get_config_with_status() == ({"benchmark_params": "old"}, True)
+    defaults = {"benchmark_params": schema["properties"]["benchmark_params"]["default"]}
+    assert client.get_config_with_status(defaults_only=True) == (defaults, False)
+    urlopen.assert_called_once()
 
 
 def test_same_response_can_pass_one_local_schema_and_fail_another(urlopen, schema):
@@ -158,15 +223,13 @@ def test_same_response_can_pass_one_local_schema_and_fail_another(urlopen, schem
 
     published = {"benchmark_params": {"delay_seconds": 5}}
     urlopen.side_effect = [response(published), response(published)]
-    assert current.get_config(strict=True)["benchmark_params"]["delay_seconds"] == 5
-    with pytest.raises(
-        wildedge.ConfigError,
-        match=r"^\$\.benchmark_params\.delay_seconds: expected string$",
-    ):
-        older.get_config(strict=True)
-    assert older.get_config(defaults_only=True) == {
-        "benchmark_params": params["default"]
-    }
+    settings, remote_valid = current.get_config_with_status()
+    assert remote_valid is True
+    assert settings["benchmark_params"]["delay_seconds"] == 5
+    assert older.get_config_with_status() == (
+        {"benchmark_params": params["default"]},
+        False,
+    )
 
 
 @pytest.mark.parametrize(
@@ -183,19 +246,23 @@ def test_same_response_can_pass_one_local_schema_and_fail_another(urlopen, schem
     ],
 )
 def test_bad_update_rejects_all_overrides_and_next_fetch_recovers(
-    urlopen, schema, changes, error
+    urlopen, schema, changes, error, caplog
 ):
     wildedge.set_config_schema(schema)
     bad = {"benchmark_params": {"enabled": False, **changes}}
     good = {"benchmark_params": {"enabled": False}}
     urlopen.side_effect = [response(bad, "newer"), response(bad), response(good)]
-    message = re.escape(f"$.benchmark_params{error}")
-    with pytest.raises(wildedge.ConfigError, match=f"^{message}$"):
-        wildedge.get_config(strict=True)
-    defaults = wildedge.get_config(defaults_only=True)
-    assert wildedge.get_config() == defaults
-    assert defaults["benchmark_params"]["enabled"] is True
-    assert wildedge.get_config(strict=True)["benchmark_params"]["enabled"] is False
+    defaults = {"benchmark_params": schema["properties"]["benchmark_params"]["default"]}
+    with caplog.at_level("WARNING", logger="wildedge"):
+        fallback, remote_valid = wildedge.get_config_with_status()
+    assert remote_valid is False
+    assert fallback == defaults
+    assert f"$.benchmark_params{error}" in caplog.text
+    fallback["benchmark_params"]["steps"].clear()
+    assert wildedge.get_config(strict=True) == defaults
+    settings, remote_valid = wildedge.get_config_with_status()
+    assert remote_valid is True
+    assert settings["benchmark_params"]["enabled"] is False
 
 
 @pytest.mark.parametrize(
@@ -212,24 +279,25 @@ def test_bad_update_rejects_all_overrides_and_next_fetch_recovers(
 def test_field_rules(urlopen, field, valid, invalid):
     wildedge.set_config_schema({"type": "object", "properties": {"x": field}})
     urlopen.side_effect = [response({"x": valid}), response({"x": invalid})]
-    assert wildedge.get_config(strict=True) == {"x": valid}
-    with pytest.raises(wildedge.ConfigError, match=r"^\$\.x"):
-        wildedge.get_config(strict=True)
+    assert wildedge.get_config_with_status() == ({"x": valid}, True)
+    assert wildedge.get_config_with_status() == ({}, False)
 
 
-def test_invalid_defaults_leave_previous_schema_installed(urlopen, schema):
+def test_invalid_defaults_leave_previous_schema_installed(urlopen, schema, caplog):
     wildedge.set_config_schema(schema)
     schema["properties"]["benchmark_params"]["default"]["delay_seconds"] = -1
-    with pytest.raises(
-        wildedge.ConfigError,
-        match=r"^\$\.benchmark_params\.delay_seconds: below minimum$",
-    ):
+    with caplog.at_level("WARNING", logger="wildedge"):
         wildedge.set_config_schema(schema)
-    assert (
-        wildedge.get_config(defaults_only=True)["benchmark_params"]["delay_seconds"]
-        == 2
-    )
+    assert "$.benchmark_params.delay_seconds: below minimum" in caplog.text
+    assert "keeping the previous schema" in caplog.text
+    settings, remote_valid = wildedge.get_config_with_status(defaults_only=True)
+    assert remote_valid is False
+    assert settings["benchmark_params"]["delay_seconds"] == 2
     urlopen.assert_not_called()
+    urlopen.return_value = response({"benchmark_params": {"delay_seconds": 4}})
+    settings, remote_valid = wildedge.get_config_with_status()
+    assert remote_valid is True
+    assert settings["benchmark_params"]["delay_seconds"] == 4
 
 
 @pytest.mark.parametrize(
@@ -249,30 +317,78 @@ def test_invalid_defaults_leave_previous_schema_installed(urlopen, schema):
         {"value": float("nan")},
     ],
 )
-def test_rejects_invalid_schemas(urlopen, bad):
-    with pytest.raises(wildedge.ConfigError):
+def test_invalid_first_schema_warns_and_blocks_unchecked_settings(urlopen, bad, caplog):
+    with caplog.at_level("WARNING", logger="wildedge"):
         wildedge.set_config_schema(
             {"type": "object", **bad} if isinstance(bad, dict) else bad
         )
+    assert "invalid bundled config schema" in caplog.text
+    assert "remote config disabled" in caplog.text
+    assert wildedge.get_config_with_status() == ({}, False)
+    assert wildedge.get_config_with_status(defaults_only=True) == ({}, False)
     urlopen.assert_not_called()
 
 
-def test_rejects_defaults_too_deep_to_copy(urlopen):
+def test_rejects_defaults_too_deep_to_copy(urlopen, caplog):
     depth = sys.getrecursionlimit() * 3 // 4
     nested = "[" * depth + "]" * depth
     schema = (
         '{"type":"object","properties":{"a":{"type":"array","default":' + nested + "}}}"
     )
-    with pytest.raises(wildedge.ConfigError):
+    with caplog.at_level("WARNING", logger="wildedge"):
         wildedge.set_config_schema(schema)
+    assert "invalid bundled config schema" in caplog.text
+    assert wildedge.get_config_with_status() == ({}, False)
     urlopen.assert_not_called()
+
+
+def test_valid_registration_recovers_after_invalid_schema(urlopen, schema):
+    client = wildedge.WildEdge(dsn=DSN)
+    client.set_config_schema("invalid")
+    client.set_config_schema("still invalid")
+    assert client.get_config_with_status() == ({}, False)
+    urlopen.assert_not_called()
+    client.set_config_schema(schema)
+    urlopen.return_value = response({})
+    defaults = {"benchmark_params": schema["properties"]["benchmark_params"]["default"]}
+    assert client.get_config_with_status() == (defaults, True)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_explicit_strict_warns_once_per_client(urlopen, strict, caplog):
+    client = wildedge.init(dsn=DSN)
+    with caplog.at_level("WARNING", logger="wildedge"):
+        assert wildedge.get_config_with_status(defaults_only=True) == ({}, False)
+        assert not caplog.records
+        assert wildedge.get_config(defaults_only=True, strict=strict) == {}
+        assert "'strict' is deprecated" in caplog.text
+        assert client.get_config(defaults_only=True, strict=strict) == {}
+    assert caplog.text.count("'strict' is deprecated") == 1
+    urlopen.assert_not_called()
+
+
+def test_strict_warns_without_starting_a_client(monkeypatch, caplog):
+    monkeypatch.setattr("wildedge.defaults._strict_warned_without_client", False)
+    with (
+        patch("wildedge.defaults._client_from_env") as create,
+        caplog.at_level("WARNING", logger="wildedge"),
+    ):
+        assert wildedge.get_config_with_status(defaults_only=True) == ({}, False)
+        assert not caplog.records
+        assert wildedge.get_config(defaults_only=True, strict=True) == {}
+        assert "'strict' is deprecated" in caplog.text
+        assert "get_config_with_status()" in caplog.text
+        assert wildedge.get_config(defaults_only=True, strict=False) == {}
+        assert len(caplog.records) == 1
+        create.assert_not_called()
 
 
 def test_empty_schema_accepts_arbitrary_settings(urlopen):
     wildedge.set_config_schema({})
+    wildedge.set_config_schema("invalid")
     data = {"free": [1, False, None, {"x": "hello"}]}
     urlopen.return_value = response(data)
-    assert wildedge.get_config(strict=True) == data
+    assert wildedge.get_config_with_status() == (data, True)
 
 
 @pytest.mark.parametrize(
@@ -286,6 +402,7 @@ def test_empty_schema_accepts_arbitrary_settings(urlopen):
         b'{"config":{"x":1e999}}',
         TimeoutError(),
         HTTPError("", 404, "", {}, None),
+        RuntimeError("unexpected transport error"),
     ],
 )
 def test_fetch_errors_even_with_empty_schema(urlopen, bad):
@@ -293,9 +410,8 @@ def test_fetch_errors_even_with_empty_schema(urlopen, bad):
         urlopen.side_effect = [io.BytesIO(bad), io.BytesIO(bad)]
     else:
         urlopen.side_effect = bad
-    with pytest.raises(wildedge.ConfigError):
-        wildedge.get_config(strict=True)
-    assert wildedge.get_config() == {}
+    assert wildedge.get_config_with_status() == ({}, False)
+    assert wildedge.get_config(strict=True) == {}
 
 
 @pytest.mark.parametrize(
@@ -305,10 +421,63 @@ def test_fetch_errors_even_with_empty_schema(urlopen, bad):
 def test_unusable_dsn_skips_network(urlopen, monkeypatch, schema, dsn):
     monkeypatch.setenv("WILDEDGE_DSN", dsn)
     with patch("wildedge.defaults._client_from_env") as create:
-        assert wildedge.get_config(defaults_only=True) == {}
+        assert wildedge.get_config_with_status(defaults_only=True) == ({}, False)
         create.assert_not_called()
     wildedge.set_config_schema(schema)
-    assert wildedge.get_config() == wildedge.get_config(defaults_only=True)
-    with pytest.raises(wildedge.ConfigError):
-        wildedge.get_config(strict=True)
+    defaults = {"benchmark_params": schema["properties"]["benchmark_params"]["default"]}
+    assert wildedge.get_config_with_status() == (defaults, False)
+    assert wildedge.get_config(strict=True) == defaults
+    urlopen.assert_not_called()
+
+
+def test_invalid_environment_dsn_does_not_break_config_api(
+    urlopen, monkeypatch, caplog
+):
+    monkeypatch.setenv("WILDEDGE_DSN", "invalid")
+    with caplog.at_level("WARNING", logger="wildedge"):
+        wildedge.set_config_schema({})
+    assert "config client unavailable" in caplog.text
+    assert wildedge.get_config() == {}
+    assert wildedge.get_config_with_status() == ({}, False)
+    urlopen.assert_not_called()
+
+
+@pytest.mark.parametrize("explicit_init", [False, True])
+def test_schema_survives_default_client_initialization_failure(
+    urlopen, monkeypatch, explicit_init
+):
+    monkeypatch.setenv("WILDEDGE_DSN", "invalid")
+    wildedge.set_config_schema(
+        {"type": "object", "properties": {"limit": {"type": "integer", "default": 5}}}
+    )
+    defaults = wildedge.get_config(defaults_only=True)
+    assert defaults == {"limit": 5}
+    defaults.clear()
+    assert wildedge.get_config_with_status() == ({"limit": 5}, False)
+    urlopen.assert_not_called()
+
+    monkeypatch.setenv("WILDEDGE_DSN", DSN)
+    if explicit_init:
+        wildedge.init(dsn=DSN)
+    urlopen.side_effect = [response({"limit": "bad"}), response({"limit": 7})]
+    assert wildedge.get_config_with_status() == ({"limit": 5}, False)
+    assert wildedge.get_config_with_status() == ({"limit": 7}, True)
+    assert urlopen.call_count == 2
+
+
+def test_invalid_schema_still_blocks_fetch_after_client_recovery(urlopen, monkeypatch):
+    monkeypatch.setenv("WILDEDGE_DSN", "invalid")
+    wildedge.set_config_schema("invalid")
+    monkeypatch.setenv("WILDEDGE_DSN", DSN)
+    assert wildedge.get_config_with_status() == ({}, False)
+    urlopen.assert_not_called()
+
+
+def test_closed_client_returns_defaults_without_fetching(urlopen, schema):
+    client = wildedge.WildEdge(dsn=DSN)
+    client.set_config_schema(schema)
+    client.close()
+    defaults = {"benchmark_params": schema["properties"]["benchmark_params"]["default"]}
+    assert client.get_config_with_status() == (defaults, False)
+    assert client.get_config(strict=True) == defaults
     urlopen.assert_not_called()

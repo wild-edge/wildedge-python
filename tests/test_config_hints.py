@@ -27,10 +27,18 @@ def test_cli_hints_preserve_plain_get_config(tmp_path, capsys):
     assert "'steps': list[str]" in code
     assert "'mode': t.NotRequired[t.Literal['fast', 'slow']]" in code
     assert "'extra': t.Any" in code
+    assert "-> _Config2:" in code
+    assert (
+        "get_config_with_status(defaults_only: bool = False) -> tuple[_Config2, bool]"
+        in code
+    )
+    assert "*, strict: bool | None = None" in code
+    assert "strict keyword is deprecated" in code
     module = tmp_path / "config_hints.py"
     module.write_text(code, encoding="utf-8")
     namespace = runpy.run_path(str(module))
     assert namespace["get_config"] is wildedge.get_config
+    assert namespace["get_config_with_status"] is wildedge.get_config_with_status
     assert "_Config1" not in namespace
 
 
@@ -43,7 +51,7 @@ def test_hints_for_array_items_ignore_defaults_and_escape_field_names():
     assert f"{key!a}: float" in code
     assert "total=False" in code
     assert "'rows': list[_Config1]" in code
-    assert "-> dict[str, t.Any]" in generate_config_hints({})
+    assert "-> dict[str, t.Any]:" in generate_config_hints({})
 
 
 def test_cli_rejects_bad_schema_without_generating_hints(tmp_path, capsys):

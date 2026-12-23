@@ -5,6 +5,34 @@ under Unreleased and move into a version section at release time.
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-23
+
+### Added
+
+- `wildedge.get_config_with_status()` and `client.get_config_with_status()`
+  return `(config, is_remote_config_valid)` for a single read. Each caller
+  gets its own status, even when requests overlap. A failed or skipped fetch
+  returns bundled defaults and `False`. `get_config()` still returns a dictionary.
+
+### Changed
+
+- If the default client cannot start during `set_config_schema()`, the SDK
+  keeps the bundled defaults available and applies the schema when the client
+  starts successfully.
+- Invalid bundled schemas or defaults now trigger a warning during
+  `set_config_schema()`. The previous valid schema stays active. If the first
+  registration fails, reads return `{}` without fetching until a
+  valid schema is registered.
+
+### Removed
+
+- Removed strict mode from `get_config()` to prevent an uncaught `ConfigError`
+  from crashing the app if someone accidentally publishes an invalid config.
+  Fetch and validation failures now return bundled defaults, even with
+  `strict=True`. The SDK accepts the deprecated `strict` keyword, ignores it
+  and logs a warning once per client.
+  Use `get_config_with_status()` to handle failures explicitly.
+
 ## 0.4.0 - 2026-12-22
 
 ### Added
