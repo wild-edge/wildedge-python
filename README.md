@@ -264,9 +264,10 @@ if not wildedge.is_remote_config_valid:
     print("Using bundled defaults")
 ```
 
-**Upgrading from 0.4.0?** Version 0.4.1 removed strict mode from `get_config()`.
-Remove `strict=True` and check `wildedge.is_remote_config_valid` instead of catching
-`ConfigError`.
+**Upgrading from 0.4.0?** Version 0.4.1 removed strict mode from `get_config()`
+to prevent an uncaught `ConfigError` from crashing your app if someone
+accidentally publishes an invalid config. Remove `strict=True` and check
+`wildedge.is_remote_config_valid` instead of catching `ConfigError`.
 
 `get_config()` still returns a dictionary. The optional
 `wildedge.is_remote_config_valid` flag is `True` when the latest call fetched

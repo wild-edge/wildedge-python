@@ -23,9 +23,11 @@ under Unreleased and move into a version section at release time.
 
 ### Removed
 
-- Removed strict mode from `get_config()`. Fetch and validation failures
-  no longer raise `ConfigError`, even with `strict=True`. The SDK still accepts
-  the deprecated `strict` keyword, ignores it and logs a warning once per client.
+- Removed strict mode from `get_config()` to prevent an uncaught `ConfigError`
+  from crashing the app if someone accidentally publishes an invalid config.
+  Fetch and validation failures now return bundled defaults, even with
+  `strict=True`. The SDK accepts the deprecated `strict` keyword, ignores it
+  and logs a warning once per client.
   Remove the keyword and check `wildedge.is_remote_config_valid` instead.
 
 ## 0.4.0 - 2026-12-22

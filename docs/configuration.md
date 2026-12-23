@@ -81,9 +81,13 @@ bundled defaults and sets the flag to `False`.
 
 ### Upgrading from 0.4.0
 
-Version 0.4.1 removed strict mode from `wildedge.get_config()` and
-`WildEdge.get_config()`. Fetch and validation failures no longer raise
-`wildedge.ConfigError`, even with `strict=True`.
+In 0.4.0, if someone accidentally published an invalid remote config,
+`get_config(strict=True)` raised `wildedge.ConfigError`. An app that didn't
+catch the exception could crash on its next config read.
+
+To prevent that crash, 0.4.1 removed strict mode from `wildedge.get_config()`
+and `WildEdge.get_config()`. When a fetch or validation fails, the SDK logs
+a warning and returns the bundled defaults, even with `strict=True`.
 
 Existing dictionary access continues to work. Remove the `strict` argument
 and check `wildedge.is_remote_config_valid` where you previously caught
